@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
 import { DateInput } from '@/components/date-input'
-import { type Booking, type BookingStatus, STATUS_LABELS, formatDateTime, formatRange } from '@/lib/booking-data'
+import { type Booking, type BookingStatus, STATUS_LABELS, formatDate, formatDateTime, formatRange } from '@/lib/booking-data'
 
 const STATUS_ITEMS = [
   { value: 'all', label: 'ທຸກສະຖານະ' },
@@ -31,6 +31,7 @@ export function BookingHistory() {
   const [status, setStatus] = useState('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  const [exporting, setExporting] = useState(false)
 
   const vehicleOf = (id: string) => vehicles.find((v) => v.id === id)
   const plateItems = [
