@@ -1,0 +1,74 @@
+rules_version = '2';
+
+// Schema
+//   users/{uid}       name, email, department, role ('user' | 'admin'), position?, phone?,
+//                     photoURL? (inline JPEG data URL), createdAt, updatedAt?
+//   vehicles/{id}     plate, model, type, seats, status ('available' | 'maintenance'), createdAt, updatedAt
+//   bookings/{id}     vehicleId, requesterId, requester, department, start (timestamp), end (timestamp),
+//                     destination, purpose, driver, status ('pending' | 'approved' | 'rejected' | 'cancelled'),
+//                     rejectionReason?, reviewedBy?, createdAt, updatedAt
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Profile photo is a small inline JPEG data URL; cap it well under the 1 MiB doc limit.
+    function photoOk() {
+      return !('photoURL' in request.resource.data)
+        || (request.resource.data.photoURL is string
+            && request.resource.data.photoURL.size() < 300000);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // A new account can only create its own profile, and only as a normal user.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'user';
+      // Users may edit their own profile but never their role.
+      // Admins may change anyone's profile and role, except demoting themselves
+      // (so the system can never be left without an admin).
+      allow update: if photoOk() && (
+          (isAdmin()
+            && request.resource.data.role in ['user', 'admin']
+            && !(request.auth.uid == uid && request.resource.data.role != 'admin'))
+          || (signedIn() && request.auth.uid == uid
+            && request.resource.data.role == resource.data.role)
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /vehicles/{vehicleId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if signedIn();
+
+      // Staff book for themselves; every new booking starts as pending.
+      allow create: if signedIn()
+        && request.resource.data.requesterId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.start is timestamp
+        && request.resource.data.end is timestamp
+        && request.resource.data.start < request.resource.data.end;
+
+      // Admins approve/reject. The requester may only cancel their own booking.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.requesterId == request.auth.uid
+            && resource.data.status in ['pending', 'approved']
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
+
+      allow delete: if isAdmin();
+    }
+  }
+}
