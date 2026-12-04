@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore'
-import { Check, Clock, Search, ShieldCheck, User as UserIcon, X, XCircle } from 'lucide-react'
+import { collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { Check, Clock, Search, ShieldCheck, Trash2, User as UserIcon, X, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -25,7 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuth } from '@/components/auth-provider'
 import { db } from '@/lib/firebase'
-import { initialsOf, type AccountStatus, type Role, type UserProfile } from '@/lib/booking-data'
+import { initialsOf, type Role, type UserProfile } from '@/lib/booking-data'
 
 const ROLE_ITEMS: { value: Role; label: string }[] = [
   { value: 'user', label: 'ພະນັກງານ' },
@@ -40,6 +40,9 @@ export function UserManagement() {
   const [pending, setPending] = useState<{ user: UserProfile; role: Role } | null>(null)
   const [saving, setSaving] = useState(false)
   const [statusSaving, setStatusSaving] = useState<string | null>(null)
+  // User to remove: either a rejected sign-up ('reject') or an explicit delete ('delete').
+  const [toDelete, setToDelete] = useState<{ user: UserProfile; mode: 'reject' | 'delete' } | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     return onSnapshot(
@@ -79,17 +82,32 @@ export function UserManagement() {
   const adminCount = users?.filter((u) => u.role === 'admin').length ?? 0
   const pendingCount = users?.filter((u) => u.status === 'pending').length ?? 0
 
-  async function setStatus(user: UserProfile, status: AccountStatus) {
+  async function approve(user: UserProfile) {
     setStatusSaving(user.id)
     try {
-      await updateDoc(doc(db, 'users', user.id), { status, updatedAt: serverTimestamp() })
-      if (status === 'active') toast.success(`ອະນຸມັດ ${user.name} ແລ້ວ`)
-      else toast.success(`ປະຕິເສດ ${user.name} ແລ້ວ`)
+      await updateDoc(doc(db, 'users', user.id), { status: 'active', updatedAt: serverTimestamp() })
+      toast.success(`ອະນຸມັດ ${user.name} ແລ້ວ`)
     } catch (err) {
       console.error(err)
       toast.error('ບັນທຶກບໍ່ສຳເລັດ', { description: (err as Error)?.message ?? String(err) })
     } finally {
       setStatusSaving(null)
+    }
+  }
+
+  async function removeUser() {
+    if (!toDelete) return
+    const { user, mode } = toDelete
+    setDeleting(true)
+    try {
+      await deleteDoc(doc(db, 'users', user.id))
+      toast.success(mode === 'reject' ? `ປະຕິເສດ ແລະ ລົບ ${user.name} ແລ້ວ` : `ລົບ ${user.name} ແລ້ວ`)
+      setToDelete(null)
+    } catch (err) {
+      console.error(err)
+      toast.error('ລົບຜູ້ໃຊ້ບໍ່ສຳເລັດ', { description: (err as Error)?.message ?? String(err) })
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -226,36 +244,65 @@ export function UserManagement() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <div className="flex justify-end">
+                      <div className="flex items-center justify-end gap-2">
                         {u.status === 'pending' || u.status === 'rejected' ? (
-                          <div className="flex gap-2">
-                            <Button
-                              size="sm"
-                              disabled={statusSaving === u.id}
-                              onClick={() => setStatus(u, 'active')}
-                            >
+                          <>
+                            <Button size="sm" disabled={statusSaving === u.id} onClick={() => approve(u)}>
                               <Check data-icon="inline-start" />
                               ອະນຸມັດ
                             </Button>
-                            {u.status === 'pending' && (
+                            {u.status === 'pending' ? (
                               <Button
                                 size="sm"
                                 variant="outline"
                                 disabled={statusSaving === u.id}
-                                onClick={() => setStatus(u, 'rejected')}
+                                onClick={() => setToDelete({ user: u, mode: 'reject' })}
                               >
                                 <X data-icon="inline-start" />
                                 ປະຕິເສດ
                               </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                disabled={statusSaving === u.id}
+                                onClick={() => setToDelete({ user: u, mode: 'delete' })}
+                              >
+                                <Trash2 data-icon="inline-start" />
+                                ລົບ
+                              </Button>
                             )}
-                          </div>
+                          </>
                         ) : isSelf ? (
-                          <Tooltip>
-                            <TooltipTrigger render={<span tabIndex={0} />}>{select}</TooltipTrigger>
-                            <TooltipContent>ບໍ່ສາມາດປ່ຽນສິດຂອງຕົນເອງໄດ້</TooltipContent>
-                          </Tooltip>
+                          <>
+                            <Tooltip>
+                              <TooltipTrigger render={<span tabIndex={0} />}>{select}</TooltipTrigger>
+                              <TooltipContent>ບໍ່ສາມາດປ່ຽນສິດຂອງຕົນເອງໄດ້</TooltipContent>
+                            </Tooltip>
+                            <Button size="icon-sm" variant="ghost" disabled aria-label="ບໍ່ສາມາດລົບຕົນເອງໄດ້">
+                              <Trash2 />
+                            </Button>
+                          </>
                         ) : (
-                          select
+                          <>
+                            {select}
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    aria-label={`ລົບ ${u.name}`}
+                                    onClick={() => setToDelete({ user: u, mode: 'delete' })}
+                                  />
+                                }
+                              >
+                                <Trash2 />
+                              </TooltipTrigger>
+                              <TooltipContent>ລົບຜູ້ໃຊ້</TooltipContent>
+                            </Tooltip>
+                          </>
                         )}
                       </div>
                     </TableCell>
@@ -287,6 +334,26 @@ export function UserManagement() {
               onClick={applyRole}
             >
               {saving ? 'ກຳລັງບັນທຶກ…' : 'ຢືນຢັນ'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(open) => !open && !deleting && setToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {toDelete?.mode === 'reject' ? 'ປະຕິເສດ ແລະ ລົບ' : 'ລົບ'} {toDelete?.user.name} ບໍ?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              ຂໍ້ມູນບັນຊີຂອງຜູ້ໃຊ້ນີ້ຈະຖືກລົບອອກຈາກລະບົບທັນທີ ແລະ ບໍ່ສາມາດກູ້ຄືນໄດ້. ຖ້າເຂົ້າສູ່ລະບົບອີກຄັ້ງ
+              ຈະຕ້ອງລໍຖ້າການອະນຸມັດໃໝ່.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>ຍົກເລີກ</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={deleting} onClick={removeUser}>
+              {deleting ? 'ກຳລັງລົບ…' : toDelete?.mode === 'reject' ? 'ປະຕິເສດ ແລະ ລົບ' : 'ລົບ'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

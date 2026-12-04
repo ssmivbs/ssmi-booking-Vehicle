@@ -141,7 +141,7 @@ export function LoginForm() {
                 id="email"
                 type="email"
                 autoComplete="email"
-                placeholder="name@company.com"
+                placeholder=""
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 aria-invalid={(!!error && error.includes('ອີເມວ')) || undefined}
@@ -160,7 +160,7 @@ export function LoginForm() {
                 id="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete={signingUp ? 'new-password' : 'current-password'}
-                placeholder="1234567"
+                placeholder="ລະຫັດຜ່ານ 6 ຕົວເລກ"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 aria-invalid={(!!error && error.includes('ລະຫັດຜ່ານ')) || undefined}
@@ -267,7 +267,7 @@ export function LoginForm() {
               ເຂົ້າສູ່ລະບົບດ້ວຍ Google
             </Button>
             <FieldDescription className="text-center">
-              ຕ້ອງການສິດເຂົ້າໃຊ້? ຕິດຕໍ່ພະແນກບໍລິຫານ ເບີພາຍໃນ 1204.
+              ຕ້ອງການສິດເຂົ້າໃຊ້? ຕິດຕໍ່ພະແນກບໍລິຫານ ເບີໂທ 020xxxx xxxx.
             </FieldDescription>
           </Field>
         </FieldGroup>
