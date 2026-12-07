@@ -11,14 +11,67 @@ export const VEHICLE_TYPE_ITEMS: { value: VehicleType; label: string }[] = [
 
 export const vehicleTypeLabel = (t: string) => VEHICLE_TYPE_ITEMS.find((i) => i.value === t)?.label ?? t
 
+/**
+ * Provinces (branches). Every user, vehicle, booking and repair belongs to one.
+ * Records saved before branches existed have no `branch` field and belong to
+ * DEFAULT_BRANCH (branch 1). Must match firestore.rules.
+ */
+export const BRANCHES = [
+  'ຫຼວງພະບາງ',
+  'ໄຊຍະບູລີ',
+  'ອຸດົມໄຊ',
+  'ບໍ່ແກ້ວ',
+  'ຫຼວງນ້ຳທາ',
+  'ຜົ້ງສາລີ',
+  'ນະຄອນຫຼວງວຽງຈັນ',
+  'ໄຊສົມບູນ',
+] as const
+
+export const DEFAULT_BRANCH = 'ຫຼວງພະບາງ'
+
+/** Superadmin's "every province" view. */
+export const ALL_BRANCHES = 'all'
+
+/** A missing field means DEFAULT_BRANCH; '' means a new account that has not picked one yet. */
+export const branchOf = (x: { branch?: string } | null | undefined) => x?.branch ?? DEFAULT_BRANCH
+
 export interface Vehicle {
   id: string
+  branch?: string
   plate: string
   model: string
   type: VehicleType
   seats: number
   status: VehicleStatus
 }
+
+/** Firestore: vehicleRepairs/{id} — one record each time a vehicle goes out for repair. */
+export interface VehicleRepair {
+  id: string
+  branch?: string
+  vehicleId: string
+  /** Plate and model copied at save time so the report still reads after a vehicle is deleted. */
+  plate: string
+  model: string
+  /** What is wrong with the vehicle. */
+  issue: string
+  /** Garage / place of repair. */
+  location: string
+  /** YYYY-MM-DD */
+  startDate: string
+  /** YYYY-MM-DD; empty while the end date is not known yet. */
+  endDate: string
+  /** Marked done with the "ສຳເລັດແລ້ວ" button (may be before the planned end date). */
+  completed?: boolean
+  createdBy: string
+  createdByName: string
+}
+
+/** Department that may record repairs besides admins. Must match firestore.rules. */
+export const REPAIR_DEPARTMENT = 'ພະແນກບໍລິຫານ'
+
+export const canManageRepairs = (p: Pick<UserProfile, 'role' | 'department'> | null | undefined) =>
+  !!p && (isAdminRole(p.role) || p.department === REPAIR_DEPARTMENT)
 
 export const DEPARTMENTS = [
   'ພະແນກບໍລິຫານ',
@@ -38,6 +91,7 @@ export type BookingStatus ='pending' | 'approved' | 'rejected' | 'cancelled'
 
 export interface Booking {
   id: string
+  branch?: string
   vehicleId: string
   requesterId: string
   requester: string
@@ -55,7 +109,21 @@ export interface Booking {
   rejectionReason?: string
 }
 
-export type Role = 'user' | 'admin'
+/**
+ * user: staff of one province. admin: manages one province.
+ * superadmin: sees and manages every province.
+ */
+export type Role = 'user' | 'admin' | 'superadmin'
+
+export const ROLE_LABELS: Record<Role, string> = {
+  user: 'ພະນັກງານ',
+  admin: 'ຜູ້ດູແລແຂວງ',
+  superadmin: 'ຜູ້ດູແລລະບົບ',
+}
+
+export const parseRole = (v: unknown): Role => (v === 'admin' || v === 'superadmin' ? v : 'user')
+export const isAdminRole = (r: Role | undefined) => r === 'admin' || r === 'superadmin'
+export const isSuperAdmin = (r: Role | undefined) => r === 'superadmin'
 
 /**
  * Account approval. New sign-ups start as "pending" and cannot use the system
@@ -71,6 +139,7 @@ export interface UserProfile {
   email: string
   department: string
   role: Role
+  branch?: string
   status?: AccountStatus
   position?: string
   phone?: string

@@ -5,6 +5,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useBookingStore } from '@/components/booking-store'
 import { cn } from '@/lib/utils'
+import { ALL_BRANCHES, isSuperAdmin } from '@/lib/booking-data'
 import { LiveClock } from '@/components/live-clock'
 import { ApprovalDashboard } from './approval-dashboard'
 import { VehicleManagement } from './vehicle-management'
@@ -12,7 +13,7 @@ import { BookingHistory } from './booking-history'
 import { UserManagement } from './user-management'
 
 export function AdminDashboard() {
-  const { vehicles, bookings, now } = useBookingStore()
+  const { vehicles, bookings, now, branch, user } = useBookingStore()
 
   const busyNow = new Set(
     bookings
@@ -38,9 +39,14 @@ export function AdminDashboard() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-balance">ໜ້າຜູ້ດູແລລະບົບ</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-balance">
+            {isSuperAdmin(user.role) ? 'ໜ້າຜູ້ດູແລລະບົບ' : 'ໜ້າຜູ້ດູແລແຂວງ'}
+            <span className="text-primary"> · {branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : `ແຂວງ${branch}`}</span>
+          </h1>
           <p className="text-sm text-muted-foreground text-pretty">
-            ພິຈາລະນາຄຳຮ້ອງ, ຈັດການລົດ ແລະ ຕິດຕາມການນຳໃຊ້ລົດຂອງແຕ່ລະພະແນກ.
+            {isSuperAdmin(user.role)
+              ? 'ເລືອກແຂວງຢູ່ແຖບດ້ານເທິງ ເພື່ອເບິ່ງ ແລະ ຈັດການຂໍ້ມູນຂອງແຕ່ລະແຂວງ.'
+              : 'ພິຈາລະນາຄຳຮ້ອງ, ຈັດການລົດ ແລະ ຕິດຕາມການນຳໃຊ້ລົດຂອງແຂວງທ່ານ.'}
           </p>
         </div>
         <LiveClock />

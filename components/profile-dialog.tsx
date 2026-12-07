@@ -20,7 +20,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input'
 import { db } from '@/lib/firebase'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { DEPARTMENTS, initialsOf, type UserProfile } from '@/lib/booking-data'
+import { DEPARTMENTS, ROLE_LABELS, branchOf, initialsOf, isAdminRole, type UserProfile } from '@/lib/booking-data'
 
 const PHOTO_SIZE = 256
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -185,9 +185,10 @@ export function ProfileDialog({
             <div className="flex flex-col items-center gap-2 sm:items-start">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                 <span className="text-base font-semibold">{draft.name || profile.name}</span>
-                <Badge variant={profile.role === 'admin' ? 'default' : 'secondary'}>
-                  {profile.role === 'admin' ? 'ຜູ້ດູແລລະບົບ' : 'ພະນັກງານ'}
+                <Badge variant={isAdminRole(profile.role) ? 'default' : 'secondary'}>
+                  {ROLE_LABELS[profile.role] ?? ROLE_LABELS.user}
                 </Badge>
+                {branchOf(profile) && <Badge variant="outline">ແຂວງ{branchOf(profile)}</Badge>}
               </div>
               <div className="flex flex-wrap justify-center gap-2">
                 <Button

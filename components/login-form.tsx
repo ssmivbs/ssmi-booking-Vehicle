@@ -10,11 +10,12 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import { DEPARTMENTS } from '@/lib/booking-data'
+import { BRANCHES, DEPARTMENTS, isAdminRole } from '@/lib/booking-data'
 
 const FILLED_INPUT = 'h-11 border-primary/25 bg-primary/[0.07] shadow-none dark:bg-primary/15'
 const LABEL = 'text-primary'
 const departmentItems = DEPARTMENTS.map((d) => ({ value: d, label: d }))
+const branchItems = BRANCHES.map((b) => ({ value: b, label: b }))
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
@@ -69,6 +70,7 @@ export function LoginForm() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [department, setDepartment] = useState<string | null>(null)
+  const [branch, setBranch] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState<'email' | 'google' | null>(null)
@@ -76,7 +78,7 @@ export function LoginForm() {
 
   async function finishSignIn(user: User) {
     const profile = await ensureUserProfile(user)
-    router.replace(profile.role === 'admin' ? '/admin' : '/')
+    router.replace(isAdminRole(profile.role) ? '/admin' : '/')
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -85,6 +87,7 @@ export function LoginForm() {
     if (password.length < 6) return setError('ລະຫັດຜ່ານຕ້ອງມີຢ່າງໜ້ອຍ 6 ຕົວອັກສອນ.')
     if (signingUp && confirmPassword !== password) return setError('ຢືນຢັນລະຫັດບໍ່ກົງກັນ.')
     if (signingUp && !name.trim()) return setError('ກະລຸນາໃສ່ຊື່ ແລະ ນາມສະກຸນ.')
+    if (signingUp && !branch) return setError('ກະລຸນາເລືອກແຂວງ (ສາຂາ) ທີ່ສັງກັດ.')
     if (signingUp && !department) return setError('ກະລຸນາເລືອກພະແນກທີ່ສັງກັດ.')
     setError('')
     setLoading('email')
@@ -94,7 +97,7 @@ export function LoginForm() {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
         await updateProfile(cred.user, { displayName: name.trim() })
         await ensureUserProfile(cred.user)
-        await updateDoc(doc(db, 'users', cred.user.uid), { name: name.trim(), department })
+        await updateDoc(doc(db, 'users', cred.user.uid), { name: name.trim(), department, branch })
         router.replace('/')
         return
       }
@@ -141,7 +144,7 @@ export function LoginForm() {
                 id="email"
                 type="email"
                 autoComplete="email"
-                placeholder=""
+                placeholder="ກະລຸນາໃສ່ອີເມວຂອງທ່ານ"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 aria-invalid={(!!error && error.includes('ອີເມວ')) || undefined}
@@ -204,6 +207,27 @@ export function LoginForm() {
                     aria-invalid={(!!error && error.includes('ຊື່')) || undefined}
                   />
                 </InputGroup>
+              </Field>
+              <Field data-invalid={(!!error && error.includes('ແຂວງ')) || undefined}>
+                <FieldLabel htmlFor="branch" className={LABEL}>ແຂວງ (ສາຂາ) ທີ່ສັງກັດ</FieldLabel>
+                <Select items={branchItems} value={branch} onValueChange={(v) => setBranch(v as string | null)}>
+                  <SelectTrigger
+                    id="branch"
+                    className={`w-full ${FILLED_INPUT}`}
+                    aria-invalid={(!!error && error.includes('ແຂວງ')) || undefined}
+                  >
+                    <SelectValue placeholder="ເລືອກແຂວງ" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {BRANCHES.map((b) => (
+                        <SelectItem key={b} value={b}>
+                          {b}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </Field>
               <Field data-invalid={(!!error && error.includes('ພະແນກ')) || undefined}>
                 <FieldLabel htmlFor="department" className={LABEL}>ພະແນກທີ່ສັງກັດ</FieldLabel>

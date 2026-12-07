@@ -25,16 +25,36 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuth } from '@/components/auth-provider'
 import { db } from '@/lib/firebase'
-import { initialsOf, type Role, type UserProfile } from '@/lib/booking-data'
+import { useBookingStore } from '@/components/booking-store'
+import {
+  ALL_BRANCHES,
+  BRANCHES,
+  ROLE_LABELS,
+  branchOf,
+  initialsOf,
+  isAdminRole,
+  isSuperAdmin,
+  parseRole,
+  type Role,
+  type UserProfile,
+} from '@/lib/booking-data'
 
-const ROLE_ITEMS: { value: Role; label: string }[] = [
-  { value: 'user', label: 'ພະນັກງານ' },
-  { value: 'admin', label: 'ຜູ້ດູແລລະບົບ' },
-]
-const roleLabel = (r: Role) => ROLE_ITEMS.find((i) => i.value === r)?.label ?? r
+const roleLabel = (r: Role) => ROLE_LABELS[r] ?? r
+const BRANCH_ITEMS = BRANCHES.map((b) => ({ value: b as string, label: b as string }))
 
 export function UserManagement() {
   const { profile: me } = useAuth()
+  const { branch: view } = useBookingStore()
+  const superadmin = isSuperAdmin(me?.role)
+  // Province admins hand out only the two province-level roles.
+  const ROLE_ITEMS = (['user', 'admin', ...(superadmin ? ['superadmin'] : [])] as Role[]).map((r) => ({
+    value: r,
+    label: roleLabel(r),
+  }))
+  /** Whether I may change this account: superadmin anyone; province admin their own province. */
+  const canManage = (u: UserProfile) =>
+    superadmin || (me?.role === 'admin' && branchOf(u) === branchOf(me) && u.role !== 'superadmin')
+  const [branchSaving, setBranchSaving] = useState<string | null>(null)
   const [users, setUsers] = useState<UserProfile[] | null>(null)
   const [search, setSearch] = useState('')
   const [pending, setPending] = useState<{ user: UserProfile; role: Role } | null>(null)
@@ -56,7 +76,8 @@ export function UserManagement() {
               name: data.name ?? '',
               email: data.email ?? '',
               department: data.department ?? '',
-              role: data.role === 'admin' ? 'admin' : 'user',
+              role: parseRole(data.role),
+              ...(data.branch !== undefined ? { branch: data.branch } : {}),
               status: data.status === 'pending' || data.status === 'rejected' ? data.status : 'active',
               photoURL: data.photoURL,
             } satisfies UserProfile
@@ -70,17 +91,43 @@ export function UserManagement() {
     )
   }, [])
 
+  // Users of the viewed province. Accounts that have not picked a province yet show
+  // to the superadmin in every view, so they can be assigned and approved.
+  const scoped = useMemo(
+    () =>
+      (users ?? []).filter(
+        (u) => view === ALL_BRANCHES || branchOf(u) === view || (superadmin && branchOf(u) === ''),
+      ),
+    [users, view, superadmin],
+  )
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const list = !users || !q
-      ? users ?? []
-      : users.filter((u) => [u.name, u.email, u.department].some((f) => f.toLowerCase().includes(q)))
+    const list = !q
+      ? scoped
+      : scoped.filter((u) =>
+          [u.name, u.email, u.department, branchOf(u)].some((f) => f.toLowerCase().includes(q)),
+        )
     // Accounts waiting for approval go to the top so they are not missed.
     return [...list].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'))
-  }, [users, search])
+  }, [scoped, search])
 
-  const adminCount = users?.filter((u) => u.role === 'admin').length ?? 0
-  const pendingCount = users?.filter((u) => u.status === 'pending').length ?? 0
+  const adminCount = scoped.filter((u) => isAdminRole(u.role)).length
+  const pendingCount = scoped.filter((u) => u.status === 'pending').length
+
+  async function changeBranch(user: UserProfile, branch: string) {
+    if (branch === branchOf(user)) return
+    setBranchSaving(user.id)
+    try {
+      await updateDoc(doc(db, 'users', user.id), { branch, updatedAt: serverTimestamp() })
+      toast.success(`ຍ້າຍ ${user.name} ໄປແຂວງ${branch} ແລ້ວ`)
+    } catch (err) {
+      console.error(err)
+      toast.error('ຍ້າຍແຂວງບໍ່ສຳເລັດ', { description: (err as Error)?.message ?? String(err) })
+    } finally {
+      setBranchSaving(null)
+    }
+  }
 
   async function approve(user: UserProfile) {
     setStatusSaving(user.id)
@@ -132,7 +179,7 @@ export function UserManagement() {
       <CardHeader className="border-b">
         <CardTitle>ຈັດການສິດຜູ້ໃຊ້</CardTitle>
         <CardDescription>
-          ຜູ້ໃຊ້ທັງໝົດ {users?.length ?? 0} ຄົນ · ຜູ້ດູແລລະບົບ {adminCount} ຄົນ. ຜູ້ໃຊ້ໃໝ່ຕ້ອງໄດ້ຮັບການອະນຸມັດກ່ອນຈຶ່ງເຂົ້າໃຊ້ໄດ້.
+          {view === ALL_BRANCHES ? 'ທຸກແຂວງ' : `ແຂວງ${view}`} · ຜູ້ໃຊ້ {scoped.length} ຄົນ · ຜູ້ດູແລ {adminCount} ຄົນ. ຜູ້ໃຊ້ໃໝ່ຕ້ອງໄດ້ຮັບການອະນຸມັດກ່ອນຈຶ່ງເຂົ້າໃຊ້ໄດ້.
         </CardDescription>
         {pendingCount > 0 && (
           <p className="flex items-center gap-2 text-sm font-medium text-warning-foreground">
@@ -147,7 +194,7 @@ export function UserManagement() {
             <Search />
           </InputGroupAddon>
           <InputGroupInput
-            placeholder="ຄົ້ນຫາຊື່, ອີເມວ ຫຼື ພະແນກ"
+            placeholder="ຄົ້ນຫາຊື່, ອີເມວ, ພະແນກ ຫຼື ແຂວງ"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="ຄົ້ນຫາຜູ້ໃຊ້"
@@ -160,6 +207,7 @@ export function UserManagement() {
               <TableRow>
                 <TableHead>ຜູ້ໃຊ້</TableHead>
                 <TableHead className="hidden md:table-cell">ພະແນກ</TableHead>
+                <TableHead>ແຂວງ</TableHead>
                 <TableHead className="hidden sm:table-cell">ສິດປັດຈຸບັນ</TableHead>
                 <TableHead className="text-right">ກຳນົດສິດ</TableHead>
               </TableRow>
@@ -168,7 +216,7 @@ export function UserManagement() {
               {users === null &&
                 Array.from({ length: 3 }).map((_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={4}>
+                    <TableCell colSpan={5}>
                       <Skeleton className="h-8 w-full" />
                     </TableCell>
                   </TableRow>
@@ -176,7 +224,7 @@ export function UserManagement() {
 
               {users !== null && filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
                     {search ? 'ບໍ່ພົບຜູ້ໃຊ້ທີ່ກົງກັບການຄົ້ນຫາ.' : 'ຍັງບໍ່ມີຜູ້ໃຊ້ໃນລະບົບ.'}
                   </TableCell>
                 </TableRow>
@@ -184,11 +232,12 @@ export function UserManagement() {
 
               {filtered.map((u) => {
                 const isSelf = u.id === me?.id
+                const manageable = canManage(u)
                 const select = (
                   <Select
                     items={ROLE_ITEMS}
                     value={u.role}
-                    disabled={isSelf}
+                    disabled={isSelf || !manageable}
                     onValueChange={(v) => v && v !== u.role && setPending({ user: u, role: v as Role })}
                   >
                     <SelectTrigger className="w-36" aria-label={`ສິດຂອງ ${u.name}`}>
@@ -225,6 +274,35 @@ export function UserManagement() {
                     <TableCell className="hidden text-muted-foreground md:table-cell">
                       {u.department || '—'}
                     </TableCell>
+                    <TableCell>
+                      {superadmin && !isSelf ? (
+                        <Select
+                          items={BRANCH_ITEMS}
+                          value={branchOf(u) || null}
+                          disabled={branchSaving === u.id}
+                          onValueChange={(v) => v && changeBranch(u, v as string)}
+                        >
+                          <SelectTrigger
+                            className="w-40"
+                            aria-label={`ແຂວງຂອງ ${u.name}`}
+                            aria-invalid={!branchOf(u) || undefined}
+                          >
+                            <SelectValue placeholder="ຍັງບໍ່ລະບຸ" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {BRANCH_ITEMS.map((b) => (
+                                <SelectItem key={b.value} value={b.value}>
+                                  {b.label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <span className="whitespace-nowrap text-muted-foreground">{branchOf(u) || 'ຍັງບໍ່ລະບຸ'}</span>
+                      )}
+                    </TableCell>
                     <TableCell className="hidden sm:table-cell">
                       {u.status === 'pending' ? (
                         <Badge variant="outline" className="border-warning bg-warning/15 text-warning-foreground">
@@ -237,8 +315,8 @@ export function UserManagement() {
                           ຖືກປະຕິເສດ
                         </Badge>
                       ) : (
-                        <Badge variant={u.role === 'admin' ? 'default' : 'secondary'}>
-                          {u.role === 'admin' ? <ShieldCheck data-icon="inline-start" /> : <UserIcon data-icon="inline-start" />}
+                        <Badge variant={isAdminRole(u.role) ? 'default' : 'secondary'}>
+                          {isAdminRole(u.role) ? <ShieldCheck data-icon="inline-start" /> : <UserIcon data-icon="inline-start" />}
                           {roleLabel(u.role)}
                         </Badge>
                       )}
@@ -247,7 +325,7 @@ export function UserManagement() {
                       <div className="flex items-center justify-end gap-2">
                         {u.status === 'pending' || u.status === 'rejected' ? (
                           <>
-                            <Button size="sm" disabled={statusSaving === u.id} onClick={() => approve(u)}>
+                            <Button size="sm" disabled={statusSaving === u.id || !manageable} onClick={() => approve(u)}>
                               <Check data-icon="inline-start" />
                               ອະນຸມັດ
                             </Button>
@@ -255,7 +333,7 @@ export function UserManagement() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={statusSaving === u.id}
+                                disabled={statusSaving === u.id || !manageable}
                                 onClick={() => setToDelete({ user: u, mode: 'reject' })}
                               >
                                 <X data-icon="inline-start" />
@@ -265,7 +343,7 @@ export function UserManagement() {
                               <Button
                                 size="sm"
                                 variant="destructive"
-                                disabled={statusSaving === u.id}
+                                disabled={statusSaving === u.id || !manageable}
                                 onClick={() => setToDelete({ user: u, mode: 'delete' })}
                               >
                                 <Trash2 data-icon="inline-start" />
@@ -283,6 +361,11 @@ export function UserManagement() {
                               <Trash2 />
                             </Button>
                           </>
+                        ) : !manageable ? (
+                          <Tooltip>
+                            <TooltipTrigger render={<span tabIndex={0} />}>{select}</TooltipTrigger>
+                            <TooltipContent>ສະເພາະຜູ້ດູແລລະບົບເທົ່ານັ້ນທີ່ປ່ຽນໄດ້</TooltipContent>
+                          </Tooltip>
                         ) : (
                           <>
                             {select}
@@ -321,9 +404,11 @@ export function UserManagement() {
               ປ່ຽນ {pending?.user.name} ເປັນ {pending && roleLabel(pending.role)} ບໍ?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {pending?.role === 'admin'
-                ? 'ຜູ້ໃຊ້ນີ້ຈະສາມາດອະນຸມັດການຈອງ, ຈັດການລົດ ແລະ ປ່ຽນສິດຂອງຜູ້ໃຊ້ຄົນອື່ນໄດ້.'
-                : 'ຜູ້ໃຊ້ນີ້ຈະເສຍສິດເຂົ້າໜ້າຜູ້ດູແລລະບົບທັນທີ ແລະ ຈະຈອງລົດໄດ້ຄືພະນັກງານທົ່ວໄປ.'}
+              {pending?.role === 'superadmin'
+                ? 'ຜູ້ໃຊ້ນີ້ຈະເຫັນ ແລະ ຈັດການໄດ້ທຸກແຂວງ, ລວມທັງປ່ຽນສິດ ແລະ ຍ້າຍແຂວງຂອງຜູ້ໃຊ້ທຸກຄົນ.'
+                : pending?.role === 'admin'
+                  ? `ຜູ້ໃຊ້ນີ້ຈະສາມາດອະນຸມັດການຈອງ, ຈັດການລົດ ແລະ ປ່ຽນສິດຂອງຜູ້ໃຊ້ໃນແຂວງ${pending ? branchOf(pending.user) : ''}ໄດ້.`
+                  : 'ຜູ້ໃຊ້ນີ້ຈະເສຍສິດເຂົ້າໜ້າຜູ້ດູແລທັນທີ ແລະ ຈະຈອງລົດໄດ້ຄືພະນັກງານທົ່ວໄປ.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

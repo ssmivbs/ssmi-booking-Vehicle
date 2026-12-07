@@ -21,6 +21,7 @@ import {
   findConflicts,
   formatRange,
   toInputValue,
+  isAdminRole,
   vehicleTypeLabel,
 } from '@/lib/booking-data'
 
@@ -186,7 +187,7 @@ export function BookingForm({
           </CardTitle>
           <CardDescription>
             {editing
-              ? user.role === 'admin'
+              ? isAdminRole(user.role)
                 ? `ຜູ້ຂໍຈອງ: ${editing.requester}. ສະຖານະຂອງຄຳຮ້ອງຈະບໍ່ປ່ຽນ.`
                 : 'ແກ້ໄຂໄດ້ສະເພາະຄຳຮ້ອງທີ່ຍັງລໍຖ້າອະນຸມັດ. ເມື່ອບັນທຶກແລ້ວ ຄຳຮ້ອງຈະຍັງລໍຖ້າການອະນຸມັດຄືເກົ່າ.'
               : 'ຄຳຮ້ອງຈະຖືກພິຈາລະນາໂດຍພະແນກບໍລິຫານ. ທ່ານສາມາດເບິ່ງສະຖານະໄດ້ທີ່ແຖບ "ຕິດຕາມສະຖານະ".'}
@@ -360,7 +361,7 @@ export function BookingForm({
                 <Textarea
                   id="companions"
                   rows={2}
-                  placeholder="ເຊັ່ນ: ທ. ສົມໃຈ, ນ. ມະນີວັນ"
+                  placeholder="ເຊັ່ນ: ທ້າວ ກ, ນາງ ຂ"
                   value={companions}
                   onChange={(e) => setCompanions(e.target.value)}
                 />
@@ -486,21 +487,37 @@ export function BookingForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">ຂໍ້ແນະນຳການຈອງ</CardTitle>
+            <CardTitle className="text-lg">ຂໍ້ແນະນຳການຈອງ</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="flex flex-col gap-3 text-sm text-muted-foreground">
-              <li className="flex gap-2">
-                <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                ການເດີນທາງໄປແຂວງນອກນະຄອນຫຼວງວຽງຈັນ ຕ້ອງແຈ້ງລ່ວງໜ້າ 2 ວັນລັດຖະການ.
+            <ul className="flex flex-col gap-4 text-base leading-relaxed text-foreground">
+              <li className="flex gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <MapPin className="size-5" aria-hidden="true" />
+                </span>
+                <span>
+                  ການເດີນທາງໄປ<strong className="font-semibold">ຕ່າງແຂວງ</strong>ຕ້ອງແຈ້ງລ່ວງໜ້າ{' '}
+                  <strong className="font-semibold text-primary">2 ວັນລັດຖະການ</strong> ແລະ ມີໜັງສືສະເໜີ ຫຼື
+                  ແຜນອອກວຽກນອກຕິດຄັດເປັນ <strong className="font-semibold text-primary">PDF</strong>.
+                </span>
               </li>
-              <li className="flex gap-2">
-                <CalendarRange className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                ສົ່ງລົດຄືນຕາມເວລາສິ້ນສຸດທີ່ຈອງໄວ້ ແລະ ນ້ຳມັນຕ້ອງເກີນ 50%.
+              <li className="flex gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <CalendarRange className="size-5" aria-hidden="true" />
+                </span>
+                <span>
+                  ສົ່ງລົດຄືນ<strong className="font-semibold">ຕາມເວລາສິ້ນສຸດ</strong>ທີ່ຈອງໄວ້ ແລະ ນ້ຳມັນຕ້ອງ
+                  <strong className="font-semibold text-primary">ເກີນ 50%</strong>.
+                </span>
               </li>
-              <li className="flex gap-2">
-                <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                ຄຳຮ້ອງທີ່ລໍຖ້າອະນຸມັດ ສາມາດຍົກເລີກໄດ້ທຸກເວລາກ່ອນເລີ່ມເດີນທາງ.
+              <li className="flex gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <Info className="size-5" aria-hidden="true" />
+                </span>
+                <span>
+                  ຄຳຮ້ອງທີ່ລໍຖ້າອະນຸມັດ ສາມາດ<strong className="font-semibold">ຍົກເລີກໄດ້ທຸກເວລາ</strong>
+                  ກ່ອນເລີ່ມເດີນທາງ.
+                </span>
               </li>
             </ul>
           </CardContent>

@@ -20,7 +20,17 @@ import {
 import { toast } from 'sonner'
 import { db } from '@/lib/firebase'
 import { useAuth } from '@/components/auth-provider'
-import type { Booking, Role, UserProfile, Vehicle } from '@/lib/booking-data'
+import {
+  ALL_BRANCHES,
+  BRANCHES,
+  branchOf,
+  isAdminRole,
+  isSuperAdmin,
+  type Booking,
+  type Role,
+  type UserProfile,
+  type Vehicle,
+} from '@/lib/booking-data'
 
 export type { Role }
 
@@ -38,6 +48,13 @@ export type BookingEdit = NewBooking
 interface BookingStore {
   now: Date
   user: UserProfile
+  /**
+   * Province being viewed. Staff and province admins are locked to their own;
+   * a superadmin can pick any province or ALL_BRANCHES.
+   */
+  branch: string
+  setBranch: (branch: string) => void
+  /** Vehicles and bookings of the viewed province only. */
   vehicles: Vehicle[]
   bookings: Booking[]
   /** Saves the PDF (when given), then the booking. Rejects if either write fails. */
@@ -53,6 +70,7 @@ interface BookingStore {
   cancelBooking: (id: string) => void
   approveBooking: (id: string) => void
   rejectBooking: (id: string, reason: string) => void
+  /** `branch` defaults to the viewed province. */
   addVehicle: (vehicle: Omit<Vehicle, 'id'>) => void
   updateVehicle: (vehicle: Vehicle) => void
   deleteVehicle: (id: string) => void
@@ -76,6 +94,7 @@ function toBooking(id: string, d: DocumentData): Booking {
     requesterId: d.requesterId,
     requester: d.requester,
     department: d.department ?? '',
+    ...(d.branch !== undefined ? { branch: d.branch } : {}),
     start: toIso(d.start),
     end: toIso(d.end),
     destination: d.destination,
@@ -89,7 +108,15 @@ function toBooking(id: string, d: DocumentData): Booking {
 }
 
 function toVehicle(id: string, d: DocumentData): Vehicle {
-  return { id, plate: d.plate, model: d.model, type: d.type, seats: d.seats, status: d.status }
+  return {
+    id,
+    plate: d.plate,
+    model: d.model,
+    type: d.type,
+    seats: d.seats,
+    status: d.status,
+    ...(d.branch !== undefined ? { branch: d.branch } : {}),
+  }
 }
 
 function readAsDataUrl(file: File) {
@@ -120,6 +147,13 @@ export function BookingProvider({
   const [now] = useState(() => new Date())
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null)
   const [bookings, setBookings] = useState<Booking[] | null>(null)
+  const [pickedBranch, setPickedBranch] = useState<string>(() => {
+    try {
+      return localStorage.getItem('branch-view') ?? ALL_BRANCHES
+    } catch {
+      return ALL_BRANCHES
+    }
+  })
 
   useEffect(() => {
     const onError = (what: string, clear: () => void) => (err: Error) => {
@@ -146,14 +180,29 @@ export function BookingProvider({
   const value = useMemo<BookingStore | null>(() => {
     if (!profile || !vehicles || !bookings) return null
 
+    const superadmin = isSuperAdmin(profile.role)
+    const validPick = pickedBranch === ALL_BRANCHES || (BRANCHES as readonly string[]).includes(pickedBranch)
+    const branch = superadmin ? (validPick ? pickedBranch : ALL_BRANCHES) : branchOf(profile)
+    const inView = (x: { branch?: string }) => branch === ALL_BRANCHES || branchOf(x) === branch
+
     const setStatus = (id: string, patch: Record<string, unknown>) =>
       report(updateDoc(doc(db, 'bookings', id), { ...patch, updatedAt: serverTimestamp() }))
 
     return {
       now,
       user: profile,
-      vehicles,
-      bookings,
+      branch,
+      setBranch: (b) => {
+        if (!superadmin) return
+        setPickedBranch(b)
+        try {
+          localStorage.setItem('branch-view', b)
+        } catch {
+          // Remembering the choice is only a convenience.
+        }
+      },
+      vehicles: vehicles.filter(inView),
+      bookings: bookings.filter(inView),
       addBooking: async ({ attachment, companions, ...input }) => {
         const id = newBookingId()
         // Kept out of the booking doc so the live bookings list stays small.
@@ -175,6 +224,8 @@ export function BookingProvider({
           requesterId: profile.id,
           requester: profile.name,
           department: input.department || profile.department,
+          // A booking belongs to the province of the vehicle it books.
+          branch: branchOf(vehicles.find((v) => v.id === input.vehicleId) ?? profile),
           status: 'pending',
         }
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -191,10 +242,10 @@ export function BookingProvider({
       updateBooking: async (id, { attachment, companions, start, end, ...input }) => {
         // The admin may have acted on it while the user was editing.
         const status = (await getDoc(doc(db, 'bookings', id))).data()?.status
-        const editable = profile.role === 'admin' ? status === 'pending' || status === 'approved' : status === 'pending'
+        const editable = isAdminRole(profile.role) ? status === 'pending' || status === 'approved' : status === 'pending'
         if (!editable) {
           throw new Error(
-            profile.role === 'admin'
+            isAdminRole(profile.role)
               ? 'ຄຳຮ້ອງນີ້ຖືກປະຕິເສດ ຫຼື ຍົກເລີກແລ້ວ, ແກ້ໄຂບໍ່ໄດ້.'
               : 'ຄຳຮ້ອງນີ້ຖືກພິຈາລະນາແລ້ວ, ແກ້ໄຂບໍ່ໄດ້.',
           )
@@ -207,14 +258,16 @@ export function BookingProvider({
             createdAt: serverTimestamp(),
           })
         }
+        const vehicle = vehicles.find((v) => v.id === input.vehicleId)
         await updateDoc(doc(db, 'bookings', id), {
           ...input,
+          ...(vehicle ? { branch: branchOf(vehicle) } : {}),
           companions: companions ? companions : deleteField(),
           ...(attachment ? { attachmentName: attachment.name } : {}),
           start: Timestamp.fromDate(new Date(start)),
           end: Timestamp.fromDate(new Date(end)),
           updatedAt: serverTimestamp(),
-          ...(profile.role === 'admin' ? { editedBy: profile.id } : {}),
+          ...(isAdminRole(profile.role) ? { editedBy: profile.id } : {}),
         })
       },
       openAttachment: async (id) => {
@@ -240,12 +293,18 @@ export function BookingProvider({
       rejectBooking: (id, reason) =>
         setStatus(id, { status: 'rejected', rejectionReason: reason, reviewedBy: profile.id }),
       addVehicle: (vehicle) =>
-        report(addDoc(collection(db, 'vehicles'), { ...vehicle, createdAt: serverTimestamp() })),
+        report(
+          addDoc(collection(db, 'vehicles'), {
+            ...vehicle,
+            branch: vehicle.branch || (branch === ALL_BRANCHES ? branchOf(profile) : branch),
+            createdAt: serverTimestamp(),
+          }),
+        ),
       updateVehicle: ({ id, ...vehicle }) =>
         report(updateDoc(doc(db, 'vehicles', id), { ...vehicle, updatedAt: serverTimestamp() })),
       deleteVehicle: (id) => report(deleteDoc(doc(db, 'vehicles', id))),
     }
-  }, [now, profile, vehicles, bookings])
+  }, [now, profile, vehicles, bookings, pickedBranch])
 
   return (
     <BookingContext.Provider value={value}>{value ? children : fallback}</BookingContext.Provider>

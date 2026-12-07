@@ -29,6 +29,8 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     name: user.displayName || user.email?.split('@')[0] || 'User',
     email: user.email ?? '',
     department: '',
+    // '' = not picked yet; the sign-up form or the waiting screen sets it.
+    branch: '',
     role: 'user',
     status: 'pending',
   }

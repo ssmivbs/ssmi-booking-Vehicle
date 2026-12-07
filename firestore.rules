@@ -1,12 +1,22 @@
 rules_version = '2';
 
 // Schema
-//   users/{uid}       name, email, department, role ('user' | 'admin'), position?, phone?,
-//                     photoURL? (inline JPEG data URL), createdAt, updatedAt?
-//   vehicles/{id}     plate, model, type, seats, status ('available' | 'maintenance'), createdAt, updatedAt
-//   bookings/{id}     vehicleId, requesterId, requester, department, start (timestamp), end (timestamp),
+//   users/{uid}       name, email, department, role ('user' | 'admin' | 'superadmin'), branch?, status?,
+//                     position?, phone?, photoURL? (inline JPEG data URL), createdAt, updatedAt?
+//   vehicles/{id}     plate, model, type, seats, status ('available' | 'maintenance'), branch?, createdAt, updatedAt
+//   vehicleRepairs/{id} vehicleId, plate, model, issue, location, startDate, endDate (YYYY-MM-DD), branch?,
+//                     completed?, createdBy, createdByName, createdAt, updatedAt?
+//   bookings/{id}     vehicleId, requesterId, requester, department, branch?, start (timestamp), end (timestamp),
 //                     destination, purpose, driver, status ('pending' | 'approved' | 'rejected' | 'cancelled'),
 //                     rejectionReason?, reviewedBy?, createdAt, updatedAt
+//   bookingFiles/{bookingId} name, dataUrl, uploadedBy, createdAt
+//
+// Provinces (branch): every record belongs to one province. Records saved before
+// provinces existed have no `branch` field and belong to 'ຫຼວງພະບາງ' (branch 1).
+// A new account has branch '' until it picks one.
+//   user       — staff; books vehicles of their own province.
+//   admin      — manages their own province only.
+//   superadmin — manages every province.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -14,9 +24,33 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function myRole() {
+      return me().get('role', 'user');
+    }
+
+    function isSuper() {
+      return signedIn() && myRole() == 'superadmin';
+    }
+
     function isAdmin() {
-      return signedIn()
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+      return signedIn() && myRole() in ['admin', 'superadmin'];
+    }
+
+    function branchOf(data) {
+      return data.get('branch', 'ຫຼວງພະບາງ');
+    }
+
+    function myBranch() {
+      return branchOf(me());
+    }
+
+    // Superadmin, or the admin of the record's province.
+    function adminOf(data) {
+      return isSuper() || (isAdmin() && branchOf(data) == myBranch());
     }
 
     // Profile photo is a small inline JPEG data URL; cap it well under the 1 MiB doc limit.
@@ -31,43 +65,107 @@ service cloud.firestore {
       // A new account can only create its own profile, and only as a normal user.
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.role == 'user';
-      // Users may edit their own profile but never their role.
-      // Admins may change anyone's profile and role, except demoting themselves
-      // (so the system can never be left without an admin).
       allow update: if photoOk() && (
-          (isAdmin()
+          // Superadmin: anyone, any role and province — but never demotes themselves,
+          // so the system always keeps a superadmin.
+          (isSuper()
+            && request.resource.data.role in ['user', 'admin', 'superadmin']
+            && !(request.auth.uid == uid && request.resource.data.role != 'superadmin'))
+          // Province admin: users and admins of their own province; cannot move them to
+          // another province, grant superadmin, or demote themselves.
+          || (myRole() == 'admin'
+            && branchOf(resource.data) == myBranch()
+            && branchOf(request.resource.data) == branchOf(resource.data)
+            && resource.data.get('role', 'user') in ['user', 'admin']
             && request.resource.data.role in ['user', 'admin']
             && !(request.auth.uid == uid && request.resource.data.role != 'admin'))
+          // Everyone: their own profile, never their role. The province can be set
+          // only while the account is still waiting for approval.
           || (signedIn() && request.auth.uid == uid
-            && request.resource.data.role == resource.data.role)
+            && request.resource.data.role == resource.data.role
+            && (branchOf(request.resource.data) == branchOf(resource.data)
+                || resource.data.get('status', 'active') == 'pending'))
         );
-      allow delete: if isAdmin();
+      allow delete: if isSuper()
+        || (myRole() == 'admin'
+            && branchOf(resource.data) == myBranch()
+            && resource.data.get('role', 'user') != 'superadmin');
+    }
+
+    // Admins and the administration department record vehicles sent out for repair,
+    // each for their own province.
+    function canManageRepairs(data) {
+      return isSuper()
+        || (signedIn()
+            && (myRole() == 'admin' || me().get('department', '') == 'ພະແນກບໍລິຫານ')
+            && branchOf(data) == myBranch());
+    }
+
+    match /vehicleRepairs/{repairId} {
+      allow read: if signedIn();
+      allow create: if canManageRepairs(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.startDate is string
+        && request.resource.data.issue is string
+        && request.resource.data.location is string;
+      allow update: if canManageRepairs(resource.data)
+        && canManageRepairs(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if canManageRepairs(resource.data);
     }
 
     match /vehicles/{vehicleId} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow create: if adminOf(request.resource.data);
+      allow update: if adminOf(resource.data) && adminOf(request.resource.data);
+      allow delete: if adminOf(resource.data);
     }
 
     match /bookings/{bookingId} {
       allow read: if signedIn();
 
-      // Staff book for themselves; every new booking starts as pending.
+      // Staff book for themselves, in their own province; every new booking starts as pending.
       allow create: if signedIn()
         && request.resource.data.requesterId == request.auth.uid
         && request.resource.data.status == 'pending'
+        && (isSuper() || branchOf(request.resource.data) == myBranch())
         && request.resource.data.start is timestamp
         && request.resource.data.end is timestamp
         && request.resource.data.start < request.resource.data.end;
 
-      // Admins approve/reject. The requester may only cancel their own booking.
-      allow update: if isAdmin()
+      // Admins of the booking's province approve/reject/edit. The requester may edit
+      // their own booking while it is pending, or cancel it.
+      allow update: if (adminOf(resource.data) && adminOf(request.resource.data))
         || (signedIn()
             && resource.data.requesterId == request.auth.uid
             && resource.data.status in ['pending', 'approved']
             && request.resource.data.status == 'cancelled'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+        || (signedIn()
+            && resource.data.requesterId == request.auth.uid
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.requesterId == resource.data.requesterId
+            && branchOf(request.resource.data) == branchOf(resource.data)
+            && request.resource.data.start is timestamp
+            && request.resource.data.end is timestamp
+            && request.resource.data.start < request.resource.data.end);
 
+      allow delete: if adminOf(resource.data);
+    }
+
+    // PDF evidence for a booking, kept apart so the live bookings list stays small.
+    match /bookingFiles/{bookingId} {
+      allow read: if signedIn();
+      function fileOk() {
+        return request.resource.data.uploadedBy == request.auth.uid
+          && request.resource.data.dataUrl is string
+          && request.resource.data.dataUrl.size() < 1000000;
+      }
+      allow create: if signedIn() && fileOk();
+      // Replacing a PDF: whoever uploaded it, or an admin.
+      allow update: if signedIn() && fileOk()
+        && (resource.data.uploadedBy == request.auth.uid || isAdmin());
       allow delete: if isAdmin();
     }
   }

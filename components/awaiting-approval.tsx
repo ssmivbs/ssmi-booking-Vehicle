@@ -1,14 +1,40 @@
 'use client'
 
-import { Clock, LogOut, XCircle } from 'lucide-react'
+import { useState } from 'react'
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { toast } from 'sonner'
+import { Clock, LogOut, MapPin, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAuth } from '@/components/auth-provider'
+import { db } from '@/lib/firebase'
+import { BRANCHES, branchOf } from '@/lib/booking-data'
+
+const branchItems = BRANCHES.map((b) => ({ value: b, label: b }))
 
 /** Shown instead of the app to accounts an admin has not approved yet (or has rejected). */
 export function AwaitingApproval() {
   const { profile, signOut } = useAuth()
   const rejected = profile?.status === 'rejected'
   const Icon = rejected ? XCircle : Clock
+  const branch = branchOf(profile)
+  const [saving, setSaving] = useState(false)
+
+  // Accounts made with Google skip the sign-up form, so they pick a province here.
+  // The province admin only sees the account once a province is set.
+  async function pickBranch(value: string) {
+    if (!profile || !value || value === branch) return
+    setSaving(true)
+    try {
+      await updateDoc(doc(db, 'users', profile.id), { branch: value, updatedAt: serverTimestamp() })
+    } catch (err) {
+      console.error(err)
+      toast.error('ບັນທຶກບໍ່ສຳເລັດ', { description: (err as Error)?.message ?? String(err) })
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <div className="flex min-h-svh items-center justify-center bg-background px-4">
@@ -36,7 +62,37 @@ export function AwaitingApproval() {
           <div className="w-full rounded-lg bg-muted px-4 py-3 text-sm">
             <div className="font-medium">{profile.name}</div>
             <div className="text-muted-foreground">{profile.email}</div>
+            {branch && (
+              <div className="mt-1 flex items-center justify-center gap-1 text-muted-foreground">
+                <MapPin className="size-3.5" aria-hidden="true" />
+                ແຂວງ{branch}
+              </div>
+            )}
           </div>
+        )}
+        {profile && !rejected && profile.status === 'pending' && (
+          <Field className="w-full text-left" data-invalid={!branch || undefined}>
+            <FieldLabel htmlFor="await-branch">ແຂວງ (ສາຂາ) ທີ່ສັງກັດ</FieldLabel>
+            <Select items={branchItems} value={branch || null} onValueChange={(v) => pickBranch(v as string)}>
+              <SelectTrigger id="await-branch" className="w-full" disabled={saving} aria-invalid={!branch || undefined}>
+                <SelectValue placeholder="ເລືອກແຂວງ" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {BRANCHES.map((b) => (
+                    <SelectItem key={b} value={b}>
+                      {b}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <FieldDescription>
+              {branch
+                ? 'ຜູ້ດູແລຂອງແຂວງນີ້ຈະເປັນຜູ້ອະນຸມັດບັນຊີຂອງທ່ານ.'
+                : 'ກະລຸນາເລືອກແຂວງ ເພື່ອໃຫ້ຜູ້ດູແລຂອງແຂວງນັ້ນອະນຸມັດບັນຊີຂອງທ່ານ.'}
+            </FieldDescription>
+          </Field>
         )}
         <Button variant="outline" onClick={() => signOut()}>
           <LogOut data-icon="inline-start" />

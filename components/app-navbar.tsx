@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Bell, CalendarDays, LogOut, Settings, ShieldCheck, User } from 'lucide-react'
+import { Bell, CalendarDays, LogOut, MapPin, Settings, ShieldCheck, User } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,7 +19,46 @@ import {
 import { useAuth } from '@/components/auth-provider'
 import { type Role, useBookingStore } from '@/components/booking-store'
 import { ProfileDialog } from '@/components/profile-dialog'
-import { initialsOf } from '@/lib/booking-data'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ALL_BRANCHES, BRANCHES, ROLE_LABELS, initialsOf, isAdminRole, isSuperAdmin } from '@/lib/booking-data'
+
+const BRANCH_ITEMS = [
+  { value: ALL_BRANCHES, label: 'ທຸກແຂວງ' },
+  ...BRANCHES.map((b) => ({ value: b as string, label: b as string })),
+]
+
+/** Superadmin picks the province to view; everyone else sees their own. */
+function BranchSwitcher() {
+  const { user, branch, setBranch } = useBookingStore()
+  if (!isSuperAdmin(user.role)) {
+    return (
+      <span className="hidden items-center gap-1.5 rounded-md bg-primary-foreground/10 px-2.5 py-1.5 text-sm font-medium sm:flex">
+        <MapPin className="size-4" aria-hidden="true" />
+        {branch || 'ຍັງບໍ່ລະບຸແຂວງ'}
+      </span>
+    )
+  }
+  return (
+    <Select items={BRANCH_ITEMS} value={branch} onValueChange={(v) => v && setBranch(v as string)}>
+      <SelectTrigger
+        className="h-9 w-36 border-primary-foreground/25 bg-primary-foreground/10 text-primary-foreground sm:w-48 [&_svg]:text-primary-foreground/80"
+        aria-label="ເລືອກແຂວງ"
+      >
+        <MapPin className="size-4" aria-hidden="true" />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectGroup>
+          {BRANCH_ITEMS.map((b) => (
+            <SelectItem key={b.value} value={b.value}>
+              {b.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
 
 export function BrandMark({ className }: { className?: string }) {
   return (
@@ -41,7 +80,8 @@ export function AppNavbar({ role = 'user' }: { role?: Role }) {
   const { signOut } = useAuth()
   const pendingCount = bookings.filter((b) => b.status === 'pending').length
   const [profileOpen, setProfileOpen] = useState(false)
-  const roleLabel = user.role === 'admin' ? 'ຜູ້ດູແລລະບົບ' : 'ພະນັກງານ'
+  const roleLabel = ROLE_LABELS[user.role] ?? ROLE_LABELS.user
+  const admin = isAdminRole(user.role)
 
   return (
     <header className="bg-primary text-primary-foreground">
@@ -51,7 +91,9 @@ export function AppNavbar({ role = 'user' }: { role?: Role }) {
         </Link>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {user.role === 'admin' && (
+          <BranchSwitcher />
+
+          {admin && (
             <Button
               variant="ghost"
               size="sm"
@@ -103,7 +145,7 @@ export function AppNavbar({ role = 'user' }: { role?: Role }) {
                     <span className="truncate text-base font-semibold text-foreground">{user.name}</span>
                     <span className="truncate text-xs font-normal text-muted-foreground">{user.email}</span>
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant={user.role === 'admin' ? 'default' : 'secondary'}>{roleLabel}</Badge>
+                      <Badge variant={admin ? 'default' : 'secondary'}>{roleLabel}</Badge>
                       {user.department && (
                         <span className="truncate text-xs font-normal text-muted-foreground">{user.department}</span>
                       )}
@@ -112,7 +154,7 @@ export function AppNavbar({ role = 'user' }: { role?: Role }) {
                 </DropdownMenuLabel>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              {user.role === 'admin' && (
+              {admin && (
                 <>
                   <DropdownMenuGroup>
                     <DropdownMenuItem onClick={() => router.push(role === 'admin' ? '/' : '/admin')}>

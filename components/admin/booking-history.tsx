@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
 import { DateInput } from '@/components/date-input'
-import { type Booking, type BookingStatus, STATUS_LABELS, formatDate, formatDateTime, formatRange } from '@/lib/booking-data'
+import { type Booking, type BookingStatus, ALL_BRANCHES, STATUS_LABELS, branchOf, formatDate, formatDateTime, formatRange } from '@/lib/booking-data'
 
 const STATUS_ITEMS = [
   { value: 'all', label: 'ທຸກສະຖານະ' },
@@ -25,7 +25,7 @@ function csvCell(value: string) {
 }
 
 export function BookingHistory() {
-  const { bookings, vehicles, now } = useBookingStore()
+  const { bookings, vehicles, branch, now } = useBookingStore()
   const [editing, setEditing] = useState<Booking | null>(null)
   const [plate, setPlate] = useState('all')
   const [status, setStatus] = useState('all')
@@ -53,7 +53,7 @@ export function BookingHistory() {
   const hasFilters = plate !== 'all' || status !== 'all' || from || to
 
   function exportCsv() {
-    const header = ['ລະຫັດການຈອງ', 'ທະບຽນລົດ', 'ລົດ', 'ຜູ້ຂໍຈອງ', 'ພະແນກ', 'ເລີ່ມ', 'ສິ້ນສຸດ', 'ຈຸດໝາຍປາຍທາງ', 'ຈຸດປະສົງ', 'ຜູ້ຂັບ', 'ສະຖານະ', 'ເຫດຜົນການປະຕິເສດ']
+    const header = ['ລະຫັດການຈອງ', 'ທະບຽນລົດ', 'ລົດ', 'ຜູ້ຂໍຈອງ', 'ພະແນກ', 'ແຂວງ', 'ເລີ່ມ', 'ສິ້ນສຸດ', 'ຈຸດໝາຍປາຍທາງ', 'ຈຸດປະສົງ', 'ຜູ້ຂັບ', 'ສະຖານະ', 'ເຫດຜົນການປະຕິເສດ']
     const lines = rows.map((b) => {
       const v = vehicleOf(b.vehicleId)
       return [
@@ -62,6 +62,7 @@ export function BookingHistory() {
         v?.model ?? '',
         b.requester,
         b.department,
+        branchOf(b),
         formatDateTime(b.start),
         formatDateTime(b.end),
         b.destination,
@@ -104,6 +105,7 @@ export function BookingHistory() {
         { header: 'ລົດ', width: 20 },
         { header: 'ຜູ້ຂໍຈອງ', width: 22 },
         { header: 'ພະແນກ', width: 20 },
+        { header: 'ແຂວງ', width: 18, center: true },
         { header: 'ເລີ່ມ', width: 18, center: true },
         { header: 'ສິ້ນສຸດ', width: 18, center: true },
         { header: 'ຈຸດໝາຍປາຍທາງ', width: 28 },
@@ -129,7 +131,7 @@ export function BookingHistory() {
       const dateLabel = from || to ? `${from ? formatDate(`${from}T00:00:00`) : '…'} – ${to ? formatDate(`${to}T00:00:00`) : '…'}` : 'ທຸກວັນທີ'
       ws.mergeCells(2, 1, 2, lastCol)
       const sub = ws.getCell(2, 1)
-      sub.value = `ລົດ: ${plateLabel}   |   ສະຖານະ: ${statusLabel}   |   ວັນທີ: ${dateLabel}   |   ຈຳນວນ: ${rows.length} ລາຍການ   |   ສົ່ງອອກເມື່ອ: ${formatDateTime(new Date())}`
+      sub.value = `ແຂວງ: ${branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : branch}   |   ລົດ: ${plateLabel}   |   ສະຖານະ: ${statusLabel}   |   ວັນທີ: ${dateLabel}   |   ຈຳນວນ: ${rows.length} ລາຍການ   |   ສົ່ງອອກເມື່ອ: ${formatDateTime(new Date())}`
       sub.font = { name: FONT, size: 10, italic: true, color: { argb: 'FF595959' } }
       sub.alignment = { horizontal: 'center', vertical: 'middle' }
       ws.getRow(2).height = 20
@@ -170,6 +172,7 @@ export function BookingHistory() {
           v?.model ?? 'ລົດຖືກລຶບແລ້ວ',
           b.requester,
           b.department,
+          branchOf(b),
           formatDateTime(b.start),
           formatDateTime(b.end),
           b.destination,
@@ -187,7 +190,7 @@ export function BookingHistory() {
           cell.border = border
           if (zebra) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F6FC' } }
         })
-        const statusCell = row.getCell(12)
+        const statusCell = row.getCell(13)
         const sc = STATUS_COLORS[b.status]
         statusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: sc.fill } }
         statusCell.font = { name: FONT, size: 10, bold: true, color: { argb: sc.font } }
