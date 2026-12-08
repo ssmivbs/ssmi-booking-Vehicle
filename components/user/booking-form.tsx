@@ -22,6 +22,7 @@ import {
   formatRange,
   toInputValue,
   isAdminRole,
+  isAwaitingApproval,
   vehicleTypeLabel,
 } from '@/lib/booking-data'
 
@@ -149,7 +150,7 @@ export function BookingForm({
         await updateBooking(editing.id, { ...fields, attachment: file })
         toast.success('ບັນທຶກການແກ້ໄຂແລ້ວ', {
           description:
-            editing.status === 'pending' ? `${editing.id} ຍັງລໍຖ້າການອະນຸມັດ.` : `${editing.id} ອັບເດດແລ້ວ.`,
+            isAwaitingApproval(editing.status) ? `${editing.id} ຍັງລໍຖ້າການອະນຸມັດ.` : `${editing.id} ອັບເດດແລ້ວ.`,
         })
       } else {
         const booking = await addBooking({ ...fields, attachment: file })

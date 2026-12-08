@@ -157,6 +157,7 @@ export function BookingHistory() {
 
       const STATUS_COLORS: Record<BookingStatus, { fill: string; font: string }> = {
         pending: { fill: 'FFFFF2CC', font: 'FF7F6000' },
+        head_approved: { fill: 'FFDDEBF7', font: 'FF1F4E78' },
         approved: { fill: 'FFE2EFDA', font: 'FF375623' },
         rejected: { fill: 'FFFCE4D6', font: 'FFC00000' },
         cancelled: { fill: 'FFEDEDED', font: 'FF595959' },

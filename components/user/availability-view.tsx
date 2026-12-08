@@ -1,9 +1,9 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Users, Wrench } from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react'
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Users, Wrench } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBookingStore } from '@/components/booking-store'
@@ -12,7 +12,8 @@ import {
   type Booking,
   type Vehicle,
   ACTIVE_STATUSES,
-  formatDayLabel,
+  STATUS_LABELS,
+  formatDate,
   formatRange,
   formatTime,
   isSameDay,
@@ -21,25 +22,42 @@ import type { BookingPrefill } from './booking-form'
 
 const DAY_START_HOUR = 7
 const DAY_END_HOUR = 19
-const HOURS = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR + 1 }, (_, i) => DAY_START_HOUR + i)
 const MIN_GAP_MS = 60 * 60 * 1000
+/** Monday-first short Lao weekday names. */
+const WEEKDAYS = ['ຈັນ', 'ອັງຄານ', 'ພຸດ', 'ພະຫັດ', 'ສຸກ', 'ເສົາ', 'ອາທິດ']
+const MONTHS = [
+  'ມັງກອນ', 'ກຸມພາ', 'ມີນາ', 'ເມສາ', 'ພຶດສະພາ', 'ມິຖຸນາ',
+  'ກໍລະກົດ', 'ສິງຫາ', 'ກັນຍາ', 'ຕຸລາ', 'ພະຈິກ', 'ທັນວາ',
+]
 
 interface Segment {
   start: Date
   end: Date
 }
 
-function dayWindow(day: Date) {
+function startOfDay(d: Date) {
+  const r = new Date(d)
+  r.setHours(0, 0, 0, 0)
+  return r
+}
+
+function addDays(d: Date, n: number) {
+  const r = new Date(d)
+  r.setDate(r.getDate() + n)
+  return r
+}
+
+function startOfWeek(d: Date) {
+  const r = startOfDay(d)
+  return addDays(r, -((r.getDay() + 6) % 7))
+}
+
+function dayWindow(day: Date): Segment {
   const start = new Date(day)
   start.setHours(DAY_START_HOUR, 0, 0, 0)
   const end = new Date(day)
   end.setHours(DAY_END_HOUR, 0, 0, 0)
   return { start, end }
-}
-
-function toPercent(date: Date, win: { start: Date; end: Date }) {
-  const total = win.end.getTime() - win.start.getTime()
-  return ((date.getTime() - win.start.getTime()) / total) * 100
 }
 
 function computeFreeGaps(bookings: Booking[], win: Segment, notBefore: Date): Segment[] {
@@ -71,23 +89,13 @@ function roundUpToHalfHour(d: Date) {
 
 export function AvailabilityView({ onBook }: { onBook: (prefill: BookingPrefill) => void }) {
   const { vehicles, bookings, now } = useBookingStore()
-  const [day, setDay] = useState(() => {
-    const d = new Date(now)
-    d.setHours(0, 0, 0, 0)
-    return d
-  })
+  const [selected, setSelected] = useState(() => startOfDay(now))
+  const [pickerOpen, setPickerOpen] = useState(false)
 
-  const win = useMemo(() => dayWindow(day), [day])
-  const isToday = isSameDay(day, now)
-  const isPast = win.end <= now
-  const notBefore = isToday ? roundUpToHalfHour(now) : isPast ? win.end : win.start
-
-  const shiftDay = (delta: number) =>
-    setDay((d) => {
-      const next = new Date(d)
-      next.setDate(next.getDate() + delta)
-      return next
-    })
+  const weekStart = useMemo(() => startOfWeek(selected), [selected])
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart])
+  const isThisWeek = isSameDay(weekStart, startOfWeek(now))
+  const weekEnd = days[6]
 
   const availableNow = vehicles.filter(
     (v) =>
@@ -104,28 +112,31 @@ export function AvailabilityView({ onBook }: { onBook: (prefill: BookingPrefill)
   return (
     <Card>
       <CardHeader className="border-b">
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          ຕາຕະລາງກວດສອບລົດວ່າງ
-        </CardTitle>
+        <CardTitle>ຕາຕະລາງກວດສອບລົດວ່າງ</CardTitle>
         <CardDescription>
-          ຕອນນີ້ມີລົດວ່າງ {availableNow} ຈາກທັງໝົດ {vehicles.length} ຄັນ. ເລືອກຊ່ວງເວລາທີ່ວ່າງເພື່ອເລີ່ມຂໍຈອງ.
+          ຕອນນີ້ມີລົດວ່າງ {availableNow} ຈາກທັງໝົດ {vehicles.length} ຄັນ. ກົດ “ວ່າງ / ຈອງ” ໃນມື້ທີ່ຕ້ອງການເພື່ອເລີ່ມຂໍຈອງ.
         </CardDescription>
         <CardAction className="flex items-center gap-1">
-          <Button variant="outline" size="icon" onClick={() => shiftDay(-1)} aria-label="ມື້ກ່ອນ">
+          <Button variant="outline" size="icon" onClick={() => setSelected((d) => addDays(d, -7))} aria-label="ອາທິດກ່ອນ">
             <ChevronLeft />
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              const d = new Date(now)
-              d.setHours(0, 0, 0, 0)
-              setDay(d)
-            }}
-            disabled={isToday}
-          >
-            ມື້ນີ້
-          </Button>
-          <Button variant="outline" size="icon" onClick={() => shiftDay(1)} aria-label="ມື້ຖັດໄປ">
+          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+            <PopoverTrigger render={<Button variant="outline" aria-label="ເລືອກວັນທີ" />}>
+              <CalendarDays data-icon="inline-start" />
+              {isThisWeek ? 'ອາທິດນີ້' : formatDate(selected)}
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-auto">
+              <MonthPicker
+                selected={selected}
+                now={now}
+                onSelect={(d) => {
+                  setSelected(d)
+                  setPickerOpen(false)
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+          <Button variant="outline" size="icon" onClick={() => setSelected((d) => addDays(d, 7))} aria-label="ອາທິດຖັດໄປ">
             <ChevronRight />
           </Button>
         </CardAction>
@@ -134,32 +145,54 @@ export function AvailabilityView({ onBook }: { onBook: (prefill: BookingPrefill)
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm font-medium" aria-live="polite">
-            {formatDayLabel(day)}
-            {isToday && <Badge variant="secondary" className="ml-2">ມື້ນີ້</Badge>}
+            {formatDate(weekStart)} – {formatDate(weekEnd)}
           </p>
           <Legend />
         </div>
 
         <div className="overflow-x-auto rounded-lg border">
-          <div className="min-w-[860px]">
-            <div className="flex border-b bg-muted/50">
-              <div className="w-56 shrink-0 border-r px-3 py-2 text-xs font-medium text-muted-foreground">
-                ລົດ
-              </div>
-              <div className="relative h-8 flex-1">
-                {HOURS.map((h) => (
-                  <span
-                    key={h}
-                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground first:translate-x-0 last:-translate-x-full"
-                    style={{ left: `${((h - DAY_START_HOUR) / (DAY_END_HOUR - DAY_START_HOUR)) * 100}%` }}
-                  >
-                    {String(h).padStart(2, '0')}:00
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <ul>
+          <table className="w-full min-w-[1100px] table-fixed border-collapse text-sm">
+            <colgroup>
+              <col className="w-52" />
+              {days.map((d) => (
+                <col key={d.toISOString()} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr className="bg-muted/50">
+                <th className="sticky left-0 z-10 border-r border-b bg-muted px-3 py-2 text-left text-xs font-medium text-muted-foreground">
+                  ລົດ
+                </th>
+                {days.map((d, i) => {
+                  const today = isSameDay(d, now)
+                  const picked = !today && isSameDay(d, selected)
+                  return (
+                    <th
+                      key={d.toISOString()}
+                      scope="col"
+                      className={cn(
+                        'border-r border-b px-3 py-2 text-left font-normal last:border-r-0',
+                        today && 'bg-primary/10',
+                        picked && 'bg-accent shadow-[inset_0_-2px_0_var(--color-primary)]',
+                      )}
+                    >
+                      <span className="flex items-center justify-between gap-1">
+                        <span className={cn('text-sm font-semibold', today && 'text-primary')}>{WEEKDAYS[i]}</span>
+                        {today && (
+                          <span className="rounded-full bg-destructive px-1.5 py-px text-[10px] font-semibold tabular-nums text-white">
+                            {formatTime(now)}
+                          </span>
+                        )}
+                      </span>
+                      <span className={cn('block text-xs tabular-nums text-muted-foreground', today && 'text-primary')}>
+                        {d.getDate()}/{d.getMonth() + 1}
+                      </span>
+                    </th>
+                  )
+                })}
+              </tr>
+            </thead>
+            <tbody>
               {vehicles.map((vehicle) => (
                 <VehicleRow
                   key={vehicle.id}
@@ -167,18 +200,17 @@ export function AvailabilityView({ onBook }: { onBook: (prefill: BookingPrefill)
                   bookings={bookings.filter(
                     (b) => b.vehicleId === vehicle.id && ACTIVE_STATUSES.includes(b.status),
                   )}
-                  win={win}
-                  notBefore={notBefore}
+                  days={days}
+                  selected={selected}
                   now={now}
-                  showNow={isToday}
                   onBook={onBook}
                 />
               ))}
-            </ul>
-          </div>
+            </tbody>
+          </table>
         </div>
         <p className="text-xs text-muted-foreground">
-          ຕາຕະລາງສະແດງເວລາເຮັດວຽກ 07:00 – 19:00. ລະບົບຈະແຈ້ງເຕືອນອັດຕະໂນມັດ ຖ້າມີການຈອງລົດຄັນດຽວກັນຊ້ອນເວລາກັນ.
+          ຊ່ວງເວລາຈອງ 07:00 – 19:00. ລະບົບຈະແຈ້ງເຕືອນອັດຕະໂນມັດ ຖ້າມີການຈອງລົດຄັນດຽວກັນຊ້ອນເວລາກັນ.
         </p>
       </CardContent>
     </Card>
@@ -188,7 +220,7 @@ export function AvailabilityView({ onBook }: { onBook: (prefill: BookingPrefill)
 function Legend() {
   const items = [
     { label: 'ວ່າງ', className: 'border border-dashed border-success bg-success/10' },
-    { label: 'ຈອງແລ້ວ', className: 'bg-primary' },
+    { label: 'ອະນຸມັດແລ້ວ', className: 'border border-primary/40 bg-primary/15' },
     { label: 'ລໍຖ້າອະນຸມັດ', className: 'border border-warning bg-warning/30' },
     { label: 'ສ້ອມແປງ', className: 'bg-muted-foreground/30 hatched' },
   ]
@@ -207,130 +239,195 @@ function Legend() {
 function VehicleRow({
   vehicle,
   bookings,
-  win,
-  notBefore,
+  days,
+  selected,
   now,
-  showNow,
   onBook,
 }: {
   vehicle: Vehicle
   bookings: Booking[]
-  win: Segment
-  notBefore: Date
+  days: Date[]
+  selected: Date
   now: Date
-  showNow: boolean
   onBook: (prefill: BookingPrefill) => void
 }) {
   const inMaintenance = vehicle.status === 'maintenance'
-  const visible = bookings.filter((b) => new Date(b.end) > win.start && new Date(b.start) < win.end)
-  const gaps = inMaintenance ? [] : computeFreeGaps(bookings, win, notBefore)
+  const today0 = startOfDay(now)
 
   return (
-    <li className="flex border-b last:border-b-0">
-      <div className="flex w-56 shrink-0 flex-col justify-center gap-1 border-r px-3 py-3">
-        <span className="truncate text-sm font-medium">{vehicle.model}</span>
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
+    <tr className="border-b last:border-b-0">
+      <th
+        scope="row"
+        className="sticky left-0 z-10 border-r bg-card px-3 py-3 text-left align-top font-normal"
+      >
+        <span className="block truncate text-sm font-medium">{vehicle.model}</span>
+        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
           <span className="rounded border bg-background px-1.5 py-px font-medium text-foreground">
             {vehicle.plate}
           </span>
           <span className="flex items-center gap-1">
             <Users className="size-3" aria-hidden="true" />
-            {vehicle.seats} ບ່ອນນັ່ງ
+            {vehicle.seats}
           </span>
         </span>
-      </div>
+      </th>
 
-      <div className="relative h-[72px] flex-1">
-        {HOURS.slice(1, -1).map((h) => (
-          <span
-            key={h}
-            aria-hidden="true"
-            className="absolute inset-y-0 w-px bg-border"
-            style={{ left: `${((h - DAY_START_HOUR) / (DAY_END_HOUR - DAY_START_HOUR)) * 100}%` }}
+      {days.map((day) => {
+        const today = isSameDay(day, now)
+        const dayEnd = addDays(day, 1)
+        const dayBookings = bookings
+          .filter((b) => new Date(b.end) > day && new Date(b.start) < dayEnd)
+          .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
+        const notBefore = today ? roundUpToHalfHour(now) : day < today0 ? dayEnd : day
+        const gaps = inMaintenance ? [] : computeFreeGaps(bookings, dayWindow(day), notBefore)
+        const firstGap = gaps[0]
+        // Today's red "now" line sits after bookings already started, before later ones.
+        const nowIndex = today ? dayBookings.filter((b) => new Date(b.start) <= now).length : -1
+        const picked = !today && isSameDay(day, selected)
+
+        return (
+          <td
+            key={day.toISOString()}
+            className={cn('h-24 border-r p-2 align-top last:border-r-0', today && 'bg-primary/5', picked && 'bg-accent/50')}
+          >
+            {inMaintenance ? (
+              <div className="hatched flex h-full min-h-16 items-center justify-center gap-1.5 rounded-md border border-muted-foreground/20 bg-muted text-xs text-muted-foreground">
+                <Wrench className="size-3.5" aria-hidden="true" />
+                ສ້ອມແປງ
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {dayBookings.map((b, i) => (
+                  <Fragment key={b.id}>
+                    {i === nowIndex && <NowLine />}
+                    <BookingCard booking={b} />
+                  </Fragment>
+                ))}
+                {today && nowIndex === dayBookings.length && <NowLine />}
+                {firstGap && (
+                  <button
+                    type="button"
+                    onClick={() => onBook({ vehicleId: vehicle.id, start: firstGap.start, end: firstGap.end })}
+                    aria-label={`ຈອງ ${vehicle.model} ${vehicle.plate} ວັນທີ ${formatDate(day)} ແຕ່ ${formatTime(firstGap.start)}`}
+                    className="flex h-9 w-full items-center justify-center gap-1 rounded-md border border-dashed border-success/50 text-xs font-medium text-success transition-colors hover:border-success hover:bg-success/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    ວ່າງ / ຈອງ
+                  </button>
+                )}
+              </div>
+            )}
+          </td>
+        )
+      })}
+    </tr>
+  )
+}
+
+function BookingCard({ booking: b }: { booking: Booking }) {
+  const approved = b.status === 'approved'
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className={cn(
+              'flex w-full flex-col items-start rounded-md border px-2.5 py-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              approved
+                ? 'border-primary/30 bg-primary/10 text-primary'
+                : 'border-warning bg-warning/20 text-warning-foreground',
+            )}
           />
+        }
+      >
+        <span className="w-full truncate font-semibold tabular-nums">
+          {formatTime(b.start)}–{formatTime(b.end)}
+        </span>
+        <span className="w-full truncate text-foreground">{b.destination}</span>
+        <span className="w-full truncate opacity-75">{STATUS_LABELS[b.status].lo}</span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">
+        <div className="flex flex-col gap-0.5">
+          <span className="font-semibold">{b.destination}</span>
+          <span>{formatRange(b.start, b.end)}</span>
+          <span className="opacity-80">
+            {b.requester} · {b.department}
+          </span>
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function NowLine() {
+  return (
+    <div className="relative my-0.5 flex items-center" role="presentation" title="ເວລາປັດຈຸບັນ">
+      <span className="-ml-1 size-2 shrink-0 rounded-full bg-destructive" />
+      <span className="h-0.5 flex-1 bg-destructive" />
+    </div>
+  )
+}
+
+function MonthPicker({
+  selected,
+  now,
+  onSelect,
+}: {
+  selected: Date
+  now: Date
+  onSelect: (d: Date) => void
+}) {
+  const [month, setMonth] = useState(() => new Date(selected.getFullYear(), selected.getMonth(), 1))
+  const gridStart = startOfWeek(month)
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
+  const shiftMonth = (n: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + n, 1))
+
+  return (
+    <div className="flex w-64 flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <Button variant="ghost" size="icon-sm" onClick={() => shiftMonth(-1)} aria-label="ເດືອນກ່ອນ">
+          <ChevronLeft />
+        </Button>
+        <span className="text-sm font-semibold" aria-live="polite">
+          {MONTHS[month.getMonth()]} {month.getFullYear()}
+        </span>
+        <Button variant="ghost" size="icon-sm" onClick={() => shiftMonth(1)} aria-label="ເດືອນຖັດໄປ">
+          <ChevronRight />
+        </Button>
+      </div>
+      <div className="grid grid-cols-7 gap-0.5 text-center">
+        {WEEKDAYS.map((w) => (
+          <span key={w} className="truncate py-1 text-[10px] font-medium text-muted-foreground">
+            {w}
+          </span>
         ))}
-
-        {inMaintenance ? (
-          <div className="hatched absolute inset-x-1 inset-y-2 flex items-center justify-center gap-2 rounded-md border border-muted-foreground/20 bg-muted text-xs font-medium text-muted-foreground">
-            <Wrench className="size-3.5" aria-hidden="true" />
-            ງົດໃຊ້ງານ-ສ້ອມແປງ
-          </div>
-        ) : (
-          <>
-            {visible.map((b) => {
-              const s = new Date(Math.max(new Date(b.start).getTime(), win.start.getTime()))
-              const e = new Date(Math.min(new Date(b.end).getTime(), win.end.getTime()))
-              const left = toPercent(s, win)
-              const width = toPercent(e, win) - left
-              const approved = b.status === 'approved'
-              return (
-                <Tooltip key={b.id}>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        className={cn(
-                          'absolute inset-y-2 flex flex-col items-start justify-center overflow-hidden rounded-md px-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          approved
-                            ? 'bg-primary text-primary-foreground'
-                            : 'border border-warning bg-warning/25 text-warning-foreground',
-                        )}
-                        style={{ left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}
-                      />
-                    }
-                  >
-                    <span className="w-full truncate font-semibold">{approved ? 'ຈອງແລ້ວ' : 'ລໍຖ້າອະນຸມັດ'}</span>
-                    <span className="w-full truncate opacity-80">
-                      {formatTime(b.start)}–{formatTime(b.end)}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-64">
-                    <div className="flex flex-col gap-0.5">
-                      <span className="font-semibold">{b.destination}</span>
-                      <span>{formatRange(b.start, b.end)}</span>
-                      <span className="opacity-80">
-                        {b.requester} · {b.department}
-                      </span>
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
-              )
-            })}
-
-            {gaps.map((g) => {
-              const left = toPercent(g.start, win)
-              const width = toPercent(g.end, win) - left
-              const hours = (g.end.getTime() - g.start.getTime()) / 3_600_000
-              return (
-                <div
-                  key={g.start.toISOString()}
-                  className="group absolute inset-y-2 flex items-center justify-center rounded-md border border-dashed border-success/60 bg-success/5 px-1 transition-colors hover:bg-success/10"
-                  style={{ left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}
-                >
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    className="border-success/40 text-success hover:bg-success hover:text-success-foreground"
-                    onClick={() => onBook({ vehicleId: vehicle.id, start: g.start, end: g.end })}
-                    aria-label={`ຈອງ ${vehicle.model} ${vehicle.plate} ແຕ່ ${formatTime(g.start)} ຫາ ${formatTime(g.end)}`}
-                  >
-                    <Plus data-icon="inline-start" />
-                    {hours >= 3 ? 'ຈອງລົດຄັນນີ້' : 'ຈອງ'}
-                  </Button>
-                </div>
-              )
-            })}
-          </>
-        )}
-
-        {showNow && now > win.start && now < win.end && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 w-0.5 bg-destructive"
-            style={{ left: `${toPercent(now, win)}%` }}
-          />
-        )}
+        {cells.map((d) => {
+          const inMonth = d.getMonth() === month.getMonth()
+          const isSel = isSameDay(d, selected)
+          const isToday = isSameDay(d, now)
+          return (
+            <button
+              key={d.toISOString()}
+              type="button"
+              onClick={() => onSelect(d)}
+              aria-label={formatDate(d)}
+              aria-pressed={isSel}
+              className={cn(
+                'flex h-8 items-center justify-center rounded-md text-xs tabular-nums transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                !inMonth && 'text-muted-foreground/50',
+                isToday && !isSel && 'font-semibold text-destructive ring-1 ring-destructive/40',
+                isSel && 'bg-primary font-semibold text-primary-foreground hover:bg-primary/90',
+              )}
+            >
+              {d.getDate()}
+            </button>
+          )
+        })}
       </div>
-    </li>
+      <Button variant="outline" size="sm" onClick={() => onSelect(startOfDay(now))}>
+        ກັບໄປມື້ນີ້
+      </Button>
+    </div>
   )
 }

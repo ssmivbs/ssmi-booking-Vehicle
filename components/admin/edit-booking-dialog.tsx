@@ -33,4 +33,4 @@ export function EditBookingDialog({
 
 /** Admins may edit requests that are still waiting or approved, as long as the trip has not started. */
 export const adminCanEdit = (b: Booking, now: Date) =>
-  (b.status === 'pending' || b.status === 'approved') && new Date(b.start) > now
+  (b.status === 'pending' || b.status === 'head_approved' || b.status === 'approved') && new Date(b.start) > now

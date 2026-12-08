@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { CalendarClock, CarFront, ClipboardList, FilePlus2, Plus } from 'lucide-react'
+import { BarChart3, CalendarClock, CarFront, ClipboardList, FilePlus2, Plus } from 'lucide-react'
 import { LiveClock } from '@/components/live-clock'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils'
 import { AvailabilityView } from './availability-view'
 import { BookingForm, type BookingPrefill } from './booking-form'
 import { MyBookings } from './my-bookings'
-import type { Booking } from '@/lib/booking-data'
+import { UsageStats } from '@/components/usage-stats'
+import { ACTIVE_STATUSES, type Booking } from '@/lib/booking-data'
 
 export function UserPortal() {
   const { bookings, user, vehicles, now } = useBookingStore()
@@ -26,7 +27,7 @@ export function UserPortal() {
   }
 
   const myActive = bookings.filter(
-    (b) => b.requesterId === user.id && (b.status === 'pending' || b.status === 'approved'),
+    (b) => b.requesterId === user.id && ACTIVE_STATUSES.includes(b.status),
   ).length
 
   const busyNow = new Set(
@@ -99,6 +100,10 @@ export function UserPortal() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="stats">
+            <BarChart3 data-icon="inline-start" />
+            <span>ສະຖິຕິການນຳໃຊ້</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="availability">
@@ -119,6 +124,9 @@ export function UserPortal() {
               setTab('mine')
             }}
           />
+        </TabsContent>
+        <TabsContent value="stats">
+          <UsageStats />
         </TabsContent>
         <TabsContent value="mine">
           <MyBookings

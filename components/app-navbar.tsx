@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Bell, CalendarDays, LogOut, MapPin, Settings, ShieldCheck, User } from 'lucide-react'
+import { CalendarDays, LogOut, MapPin, Settings, ShieldCheck, User } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,8 +19,16 @@ import {
 import { useAuth } from '@/components/auth-provider'
 import { type Role, useBookingStore } from '@/components/booking-store'
 import { ProfileDialog } from '@/components/profile-dialog'
+import { NotificationBell } from '@/components/admin/notification-bell'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ALL_BRANCHES, BRANCHES, ROLE_LABELS, initialsOf, isAdminRole, isSuperAdmin } from '@/lib/booking-data'
+import {
+  ALL_BRANCHES,
+  BRANCHES,
+  ROLE_LABELS,
+  initialsOf,
+  isAdminRole,
+  isSuperAdmin,
+} from '@/lib/booking-data'
 
 const BRANCH_ITEMS = [
   { value: ALL_BRANCHES, label: 'ທຸກແຂວງ' },
@@ -76,9 +84,8 @@ export function BrandMark({ className }: { className?: string }) {
 
 export function AppNavbar({ role = 'user' }: { role?: Role }) {
   const router = useRouter()
-  const { bookings, user } = useBookingStore()
+  const { user } = useBookingStore()
   const { signOut } = useAuth()
-  const pendingCount = bookings.filter((b) => b.status === 'pending').length
   const [profileOpen, setProfileOpen] = useState(false)
   const roleLabel = ROLE_LABELS[user.role] ?? ROLE_LABELS.user
   const admin = isAdminRole(user.role)
@@ -105,16 +112,7 @@ export function AppNavbar({ role = 'user' }: { role?: Role }) {
             </Button>
           )}
 
-          {role === 'admin' && (
-            <Button variant="ghost" size="icon" className="relative hidden sm:inline-flex" aria-label={`ມີ ${pendingCount} ຄຳຮ້ອງລໍຖ້າອະນຸມັດ`}>
-              <Bell />
-              {pendingCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-semibold text-white">
-                  {pendingCount}
-                </span>
-              )}
-            </Button>
-          )}
+          {admin && <NotificationBell />}
 
           <DropdownMenu>
             <DropdownMenuTrigger

@@ -68,7 +68,10 @@ interface BookingStore {
   /** Opens the booking's PDF evidence in a new tab. */
   openAttachment: (id: string) => Promise<void>
   cancelBooking: (id: string) => void
-  approveBooking: (id: string) => void
+  /** Step 1 (pending → head_approved) or step 2 (head_approved → approved), by the booking's current status. */
+  approveBooking: (booking: Booking) => void
+  /** Hands the vehicle back now, before the booked end; the rest of the slot becomes free. */
+  returnEarly: (id: string) => Promise<void>
   rejectBooking: (id: string, reason: string) => void
   /** `branch` defaults to the viewed province. */
   addVehicle: (vehicle: Omit<Vehicle, 'id'>) => void
@@ -104,6 +107,8 @@ function toBooking(id: string, d: DocumentData): Booking {
     ...(d.attachmentName ? { attachmentName: d.attachmentName } : {}),
     status: d.status,
     ...(d.rejectionReason ? { rejectionReason: d.rejectionReason } : {}),
+    ...(d.headApprovedByName ? { headApprovedByName: d.headApprovedByName } : {}),
+    ...(d.returnedAt ? { returnedAt: toIso(d.returnedAt) } : {}),
   }
 }
 
@@ -168,7 +173,8 @@ export function BookingProvider({
     )
     const unsubBookings = onSnapshot(
       query(collection(db, 'bookings'), orderBy('start', 'desc')),
-      (snap) => setBookings(snap.docs.map((d) => toBooking(d.id, d.data()))),
+      // 'estimate' so a just-written serverTimestamp (early return) is a date, not null.
+      (snap) => setBookings(snap.docs.map((d) => toBooking(d.id, d.data({ serverTimestamps: 'estimate' })))),
       onError('bookings', () => setBookings([])),
     )
     return () => {
@@ -242,7 +248,9 @@ export function BookingProvider({
       updateBooking: async (id, { attachment, companions, start, end, ...input }) => {
         // The admin may have acted on it while the user was editing.
         const status = (await getDoc(doc(db, 'bookings', id))).data()?.status
-        const editable = isAdminRole(profile.role) ? status === 'pending' || status === 'approved' : status === 'pending'
+        const editable = isAdminRole(profile.role)
+          ? status === 'pending' || status === 'head_approved' || status === 'approved'
+          : status === 'pending'
         if (!editable) {
           throw new Error(
             isAdminRole(profile.role)
@@ -289,7 +297,21 @@ export function BookingProvider({
         }
       },
       cancelBooking: (id) => setStatus(id, { status: 'cancelled' }),
-      approveBooking: (id) => setStatus(id, { status: 'approved', reviewedBy: profile.id }),
+      approveBooking: (b) =>
+        setStatus(
+          b.id,
+          b.status === 'pending'
+            ? { status: 'head_approved', headApprovedBy: profile.id, headApprovedByName: profile.name }
+            : { status: 'approved', reviewedBy: profile.id },
+        ),
+      returnEarly: async (id) => {
+        // Both resolve to the server's clock, which firestore.rules checks against.
+        await updateDoc(doc(db, 'bookings', id), {
+          end: serverTimestamp(),
+          returnedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      },
       rejectBooking: (id, reason) =>
         setStatus(id, { status: 'rejected', rejectionReason: reason, reviewedBy: profile.id }),
       addVehicle: (vehicle) =>

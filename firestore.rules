@@ -1,22 +1,30 @@
 rules_version = '2';
 
 // Schema
-//   users/{uid}       name, email, department, role ('user' | 'admin' | 'superadmin'), branch?, status?,
+//   users/{uid}       name, email, department, role ('user' | 'admin' | 'manager' | 'superadmin'), branch?, status?,
 //                     position?, phone?, photoURL? (inline JPEG data URL), createdAt, updatedAt?
 //   vehicles/{id}     plate, model, type, seats, status ('available' | 'maintenance'), branch?, createdAt, updatedAt
 //   vehicleRepairs/{id} vehicleId, plate, model, issue, location, startDate, endDate (YYYY-MM-DD), branch?,
 //                     completed?, createdBy, createdByName, createdAt, updatedAt?
 //   bookings/{id}     vehicleId, requesterId, requester, department, branch?, start (timestamp), end (timestamp),
-//                     destination, purpose, driver, status ('pending' | 'approved' | 'rejected' | 'cancelled'),
-//                     rejectionReason?, reviewedBy?, createdAt, updatedAt
+//                     destination, purpose, driver,
+//                     status ('pending' | 'head_approved' | 'approved' | 'rejected' | 'cancelled'),
+//                     rejectionReason?, headApprovedBy?, headApprovedByName?, reviewedBy?, returnedAt?,
+//                     createdAt, updatedAt
 //   bookingFiles/{bookingId} name, dataUrl, uploadedBy, createdAt
 //
 // Provinces (branch): every record belongs to one province. Records saved before
 // provinces existed have no `branch` field and belong to 'ຫຼວງພະບາງ' (branch 1).
 // A new account has branch '' until it picks one.
 //   user       — staff; books vehicles of their own province.
-//   admin      — manages their own province only.
-//   superadmin — manages every province.
+//   admin      — head of department (ຫົວໜ້າພະແນກ): manages their own province only, and gives
+//                the first approval to bookings of their own department.
+//   manager    — province manager (ຜູ້ຄຸ້ມຄອງແຂວງ): same rights as admin, and gives the final
+//                approval to bookings of their province.
+//   superadmin — manages every province; may give either approval.
+//
+// Booking approval: pending → head_approved (department head) → approved (superadmin or
+// province manager). Only an approved booking may have its vehicle key handed out.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -37,7 +45,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn() && myRole() in ['admin', 'superadmin'];
+      return signedIn() && myRole() in ['admin', 'manager', 'superadmin'];
+    }
+
+    // Province-level admin roles: head of department and province manager.
+    function isProvinceAdmin() {
+      return signedIn() && myRole() in ['admin', 'manager'];
     }
 
     function branchOf(data) {
@@ -69,16 +82,17 @@ service cloud.firestore {
           // Superadmin: anyone, any role and province — but never demotes themselves,
           // so the system always keeps a superadmin.
           (isSuper()
-            && request.resource.data.role in ['user', 'admin', 'superadmin']
+            && request.resource.data.role in ['user', 'admin', 'manager', 'superadmin']
             && !(request.auth.uid == uid && request.resource.data.role != 'superadmin'))
-          // Province admin: users and admins of their own province; cannot move them to
-          // another province, grant superadmin, or demote themselves.
-          || (myRole() == 'admin'
+          // Province admin (head of department / province manager): users and admins of
+          // their own province; cannot move them to another province, grant superadmin,
+          // or change their own role.
+          || (isProvinceAdmin()
             && branchOf(resource.data) == myBranch()
             && branchOf(request.resource.data) == branchOf(resource.data)
-            && resource.data.get('role', 'user') in ['user', 'admin']
-            && request.resource.data.role in ['user', 'admin']
-            && !(request.auth.uid == uid && request.resource.data.role != 'admin'))
+            && resource.data.get('role', 'user') in ['user', 'admin', 'manager']
+            && request.resource.data.role in ['user', 'admin', 'manager']
+            && !(request.auth.uid == uid && request.resource.data.role != resource.data.get('role', 'user')))
           // Everyone: their own profile, never their role. The province can be set
           // only while the account is still waiting for approval.
           || (signedIn() && request.auth.uid == uid
@@ -87,7 +101,7 @@ service cloud.firestore {
                 || resource.data.get('status', 'active') == 'pending'))
         );
       allow delete: if isSuper()
-        || (myRole() == 'admin'
+        || (isProvinceAdmin()
             && branchOf(resource.data) == myBranch()
             && resource.data.get('role', 'user') != 'superadmin');
     }
@@ -97,7 +111,7 @@ service cloud.firestore {
     function canManageRepairs(data) {
       return isSuper()
         || (signedIn()
-            && (myRole() == 'admin' || me().get('department', '') == 'ພະແນກບໍລິຫານ')
+            && (myRole() in ['admin', 'manager'] || me().get('department', '') == 'ພະແນກບໍລິຫານ')
             && branchOf(data) == myBranch());
     }
 
@@ -124,6 +138,29 @@ service cloud.firestore {
     match /bookings/{bookingId} {
       allow read: if signedIn();
 
+      // Step 1: the head of the booking's department in its province.
+      function isHeadOf(data) {
+        return isSuper()
+          || (signedIn() && myRole() == 'admin'
+              && branchOf(data) == myBranch()
+              && me().get('department', '') == data.get('department', ''));
+      }
+
+      // Step 2: the superadmin or the manager of the booking's province.
+      function isFinalApprover(data) {
+        return isSuper() || (signedIn() && myRole() == 'manager' && branchOf(data) == myBranch());
+      }
+
+      // Admins may change a booking's status only along the approval path.
+      function statusMoveOk() {
+        let from = resource.data.status;
+        let to = request.resource.data.status;
+        return to == from
+          || to in ['rejected', 'cancelled']
+          || (from == 'pending' && to == 'head_approved' && isHeadOf(resource.data))
+          || (from == 'head_approved' && to == 'approved' && isFinalApprover(resource.data));
+      }
+
       // Staff book for themselves, in their own province; every new booking starts as pending.
       allow create: if signedIn()
         && request.resource.data.requesterId == request.auth.uid
@@ -134,11 +171,11 @@ service cloud.firestore {
         && request.resource.data.start < request.resource.data.end;
 
       // Admins of the booking's province approve/reject/edit. The requester may edit
-      // their own booking while it is pending, or cancel it.
-      allow update: if (adminOf(resource.data) && adminOf(request.resource.data))
+      // their own booking while it is pending, cancel it, or hand the vehicle back early.
+      allow update: if (adminOf(resource.data) && adminOf(request.resource.data) && statusMoveOk())
         || (signedIn()
             && resource.data.requesterId == request.auth.uid
-            && resource.data.status in ['pending', 'approved']
+            && resource.data.status in ['pending', 'head_approved', 'approved']
             && request.resource.data.status == 'cancelled'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
         || (signedIn()
@@ -149,7 +186,17 @@ service cloud.firestore {
             && branchOf(request.resource.data) == branchOf(resource.data)
             && request.resource.data.start is timestamp
             && request.resource.data.end is timestamp
-            && request.resource.data.start < request.resource.data.end);
+            && request.resource.data.start < request.resource.data.end)
+        // Early return: during an approved trip, the end moves to now.
+        || (signedIn()
+            && resource.data.requesterId == request.auth.uid
+            && resource.data.status == 'approved'
+            && !('returnedAt' in resource.data)
+            && resource.data.start <= request.time
+            && request.time < resource.data.end
+            && request.resource.data.end == request.time
+            && request.resource.data.returnedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['end', 'returnedAt', 'updatedAt']));
 
       allow delete: if adminOf(resource.data);
     }

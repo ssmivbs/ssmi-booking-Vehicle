@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { CalendarClock, ClipboardList, Info, MapPin, Pencil, Plus, UserRound, X } from 'lucide-react'
+import { CalendarClock, ClipboardList, Info, KeyRound, MapPin, Pencil, Plus, Undo2, UserRound, X } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,7 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
-import { type Booking, formatRange } from '@/lib/booking-data'
+import { type Booking, canReturnEarly, formatDateTime, formatRange, isAwaitingApproval } from '@/lib/booking-data'
 
 type Filter = 'all' | 'upcoming' | 'past'
 
@@ -32,9 +32,34 @@ export function MyBookings({
   onNewRequest: () => void
   onEdit: (booking: Booking) => void
 }) {
-  const { bookings, vehicles, now, user, cancelBooking } = useBookingStore()
+  const { bookings, vehicles, user, cancelBooking, returnEarly } = useBookingStore()
   const [filter, setFilter] = useState<Filter>('all')
   const [toCancel, setToCancel] = useState<Booking | null>(null)
+  const [toReturn, setToReturn] = useState<Booking | null>(null)
+  const [returning, setReturning] = useState(false)
+  // Ticks so the "return early" button appears once a trip starts, without a reload.
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30_000)
+    return () => clearInterval(id)
+  }, [])
+
+  async function confirmReturn() {
+    if (!toReturn) return
+    setReturning(true)
+    try {
+      await returnEarly(toReturn.id)
+      toast.success('ສົ່ງລົດຄືນແລ້ວ', {
+        description: `${toReturn.id} · ກະລຸນາສົ່ງກະແຈຄືນໃຫ້ຜູ້ຮັບຜິດຊອບ. ລົດຄັນນີ້ເປີດໃຫ້ຄົນອື່ນຈອງໄດ້ແລ້ວ.`,
+      })
+      setToReturn(null)
+    } catch (err) {
+      console.error(err)
+      toast.error('ສົ່ງລົດຄືນບໍ່ສຳເລັດ', { description: (err as Error)?.message ?? String(err) })
+    } finally {
+      setReturning(false)
+    }
+  }
 
   const mine = bookings
     .filter((b) => b.requesterId === user.id)
@@ -45,7 +70,7 @@ export function MyBookings({
 
   const vehicleOf = (id: string) => vehicles.find((v) => v.id === id)
   const canCancel = (b: Booking) =>
-    (b.status === 'pending' || b.status === 'approved') && new Date(b.start) > now
+    (isAwaitingApproval(b.status) || b.status === 'approved') && new Date(b.start) > now
   // Only requests the admin has not acted on yet can be changed.
   const canEdit = (b: Booking) => b.status === 'pending' && new Date(b.start) > now
 
@@ -122,7 +147,7 @@ export function MyBookings({
                         <TableCell className="max-w-48 truncate">{b.destination}</TableCell>
                         <TableCell>{b.driver}</TableCell>
                         <TableCell>
-                          <StatusCell booking={b} />
+                          <StatusCell booking={b} now={now} />
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
@@ -136,6 +161,12 @@ export function MyBookings({
                               <Button variant="outline" size="sm" onClick={() => setToCancel(b)}>
                                 <X data-icon="inline-start" />
                                 ຍົກເລີກຄຳຮ້ອງ
+                              </Button>
+                            )}
+                            {canReturnEarly(b, now) && (
+                              <Button size="sm" onClick={() => setToReturn(b)}>
+                                <Undo2 data-icon="inline-start" />
+                                ສົ່ງລົດຄືນ
                               </Button>
                             )}
                           </div>
@@ -183,6 +214,13 @@ export function MyBookings({
                         <span className="font-semibold">ເຫດຜົນ: </span>
                         {b.rejectionReason}
                       </p>
+                    )}
+                    {b.status === 'approved' && <TripNote booking={b} now={now} />}
+                    {canReturnEarly(b, now) && (
+                      <Button size="sm" onClick={() => setToReturn(b)}>
+                        <Undo2 data-icon="inline-start" />
+                        ສົ່ງລົດຄືນກ່ອນກຳນົດ
+                      </Button>
                     )}
                     {(canEdit(b) || canCancel(b)) && (
                       <div className="grid grid-cols-2 gap-2 empty:hidden">
@@ -239,11 +277,70 @@ export function MyBookings({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog open={!!toReturn} onOpenChange={(open) => !open && !returning && setToReturn(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>ສົ່ງລົດຄືນກ່ອນກຳນົດບໍ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {toReturn &&
+                `${toReturn.id} · ${vehicleOf(toReturn.vehicleId)?.model ?? ''}. ກຳນົດສົ່ງຄືນ ${formatDateTime(toReturn.end)} — ການຈອງຈະສິ້ນສຸດຕອນນີ້ (${formatDateTime(now)}) ແລະ ເວລາທີ່ເຫຼືອຈະເປີດໃຫ້ຄົນອື່ນຈອງໄດ້.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={returning}>ບໍ່ແມ່ນ</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={returning}
+              onClick={(e) => {
+                e.preventDefault()
+                confirmReturn()
+              }}
+            >
+              {returning ? 'ກຳລັງບັນທຶກ…' : 'ຢືນຢັນສົ່ງລົດຄືນ'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }
 
-function StatusCell({ booking }: { booking: Booking }) {
+/** For approved trips: tells the requester they may collect the key, or that the car was returned. */
+function TripNote({ booking, now }: { booking: Booking; now: Date }) {
+  if (booking.returnedAt) {
+    return (
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <Undo2 className="size-3.5" aria-hidden="true" />
+        ສົ່ງຄືນແລ້ວ {formatDateTime(booking.returnedAt)}
+      </span>
+    )
+  }
+  if (new Date(booking.end) <= now) return null
+  return (
+    <span className="flex items-center gap-1 text-xs text-success">
+      <KeyRound className="size-3.5" aria-hidden="true" />
+      ຮັບກະແຈລົດໄດ້
+    </span>
+  )
+}
+
+function StatusCell({ booking, now }: { booking: Booking; now: Date }) {
+  if (booking.status === 'approved') {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge status="approved" />
+        <TripNote booking={booking} now={now} />
+      </div>
+    )
+  }
+  if (booking.status === 'head_approved' && booking.headApprovedByName) {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <StatusBadge status="head_approved" />
+        <span className="text-xs text-muted-foreground">ຫົວໜ້າພະແນກອະນຸມັດແລ້ວ: {booking.headApprovedByName}</span>
+      </div>
+    )
+  }
   if (booking.status !== 'rejected' || !booking.rejectionReason) {
     return <StatusBadge status={booking.status} />
   }

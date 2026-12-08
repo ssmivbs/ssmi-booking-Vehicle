@@ -33,6 +33,7 @@ import {
   branchOf,
   initialsOf,
   isAdminRole,
+  isProvinceAdmin,
   isSuperAdmin,
   parseRole,
   type Role,
@@ -46,14 +47,14 @@ export function UserManagement() {
   const { profile: me } = useAuth()
   const { branch: view } = useBookingStore()
   const superadmin = isSuperAdmin(me?.role)
-  // Province admins hand out only the two province-level roles.
-  const ROLE_ITEMS = (['user', 'admin', ...(superadmin ? ['superadmin'] : [])] as Role[]).map((r) => ({
+  // Province admins hand out only the province-level roles.
+  const ROLE_ITEMS = (['user', 'admin', 'manager', ...(superadmin ? ['superadmin'] : [])] as Role[]).map((r) => ({
     value: r,
     label: roleLabel(r),
   }))
   /** Whether I may change this account: superadmin anyone; province admin their own province. */
   const canManage = (u: UserProfile) =>
-    superadmin || (me?.role === 'admin' && branchOf(u) === branchOf(me) && u.role !== 'superadmin')
+    superadmin || (isProvinceAdmin(me?.role) && branchOf(u) === branchOf(me) && u.role !== 'superadmin')
   const [branchSaving, setBranchSaving] = useState<string | null>(null)
   const [users, setUsers] = useState<UserProfile[] | null>(null)
   const [search, setSearch] = useState('')
@@ -240,7 +241,7 @@ export function UserManagement() {
                     disabled={isSelf || !manageable}
                     onValueChange={(v) => v && v !== u.role && setPending({ user: u, role: v as Role })}
                   >
-                    <SelectTrigger className="w-36" aria-label={`ສິດຂອງ ${u.name}`}>
+                    <SelectTrigger className="w-40" aria-label={`ສິດຂອງ ${u.name}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -407,7 +408,9 @@ export function UserManagement() {
               {pending?.role === 'superadmin'
                 ? 'ຜູ້ໃຊ້ນີ້ຈະເຫັນ ແລະ ຈັດການໄດ້ທຸກແຂວງ, ລວມທັງປ່ຽນສິດ ແລະ ຍ້າຍແຂວງຂອງຜູ້ໃຊ້ທຸກຄົນ.'
                 : pending?.role === 'admin'
-                  ? `ຜູ້ໃຊ້ນີ້ຈະສາມາດອະນຸມັດການຈອງ, ຈັດການລົດ ແລະ ປ່ຽນສິດຂອງຜູ້ໃຊ້ໃນແຂວງ${pending ? branchOf(pending.user) : ''}ໄດ້.`
+                  ? `ຜູ້ໃຊ້ນີ້ຈະອະນຸມັດຄຳຮ້ອງຂອງ${pending.user.department || 'ພະແນກຕົນເອງ'} (ຂັ້ນຕອນທີ 1), ຈັດການລົດ ແລະ ປ່ຽນສິດຂອງຜູ້ໃຊ້ໃນແຂວງ${branchOf(pending.user)}ໄດ້.`
+                  : pending?.role === 'manager'
+                    ? `ຜູ້ໃຊ້ນີ້ຈະຢືນຢັນການຈອງຂັ້ນສຸດທ້າຍ (ຂັ້ນຕອນທີ 2), ຈັດການລົດ ແລະ ປ່ຽນສິດຂອງຜູ້ໃຊ້ໃນແຂວງ${branchOf(pending.user)}ໄດ້.`
                   : 'ຜູ້ໃຊ້ນີ້ຈະເສຍສິດເຂົ້າໜ້າຜູ້ດູແລທັນທີ ແລະ ຈະຈອງລົດໄດ້ຄືພະນັກງານທົ່ວໄປ.'}
             </AlertDialogDescription>
           </AlertDialogHeader>

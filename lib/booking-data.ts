@@ -87,7 +87,13 @@ export const DEPARTMENTS = [
 /** Firestore documents are capped at 1 MiB; base64 adds ~33%, so keep the raw PDF under this. */
 export const MAX_ATTACHMENT_BYTES = 700 * 1024
 
-export type BookingStatus ='pending' | 'approved' | 'rejected' | 'cancelled'
+/**
+ * Two-step approval:
+ *   pending       → waits for the head of the requester's department (ຫົວໜ້າພະແນກ)
+ *   head_approved → the head approved; waits for the system admin / province manager
+ *   approved      → fully approved; the vehicle key may be handed out
+ */
+export type BookingStatus = 'pending' | 'head_approved' | 'approved' | 'rejected' | 'cancelled'
 
 export interface Booking {
   id: string
@@ -107,23 +113,52 @@ export interface Booking {
   attachmentName?: string
   status: BookingStatus
   rejectionReason?: string
+  /** Name of the department head who gave the first approval. */
+  headApprovedByName?: string
+  /** Set when the vehicle was returned before the booked end; `end` is moved to this time. */
+  returnedAt?: string
 }
 
 /**
- * user: staff of one province. admin: manages one province.
- * superadmin: sees and manages every province.
+ * user:       staff of one province.
+ * admin:      head of a department (ຫົວໜ້າພະແນກ) — manages one province like a province
+ *             admin, and gives the first approval to bookings of their own department.
+ * manager:    province manager (ຜູ້ຄຸ້ມຄອງແຂວງ) — manages one province, and gives the
+ *             final approval to bookings of that province.
+ * superadmin: sees and manages every province; may give either approval.
  */
-export type Role = 'user' | 'admin' | 'superadmin'
+export type Role = 'user' | 'admin' | 'manager' | 'superadmin'
 
 export const ROLE_LABELS: Record<Role, string> = {
   user: 'ພະນັກງານ',
-  admin: 'ຜູ້ດູແລແຂວງ',
+  admin: 'ຫົວໜ້າພະແນກ',
+  manager: 'ຜູ້ຄຸ້ມຄອງແຂວງ',
   superadmin: 'ຜູ້ດູແລລະບົບ',
 }
 
-export const parseRole = (v: unknown): Role => (v === 'admin' || v === 'superadmin' ? v : 'user')
-export const isAdminRole = (r: Role | undefined) => r === 'admin' || r === 'superadmin'
+export const parseRole = (v: unknown): Role =>
+  v === 'admin' || v === 'manager' || v === 'superadmin' ? v : 'user'
+/** Any role that opens the admin page. */
+export const isAdminRole = (r: Role | undefined) => r === 'admin' || r === 'manager' || r === 'superadmin'
+/** Province-level admin roles (head of department, province manager). Must match firestore.rules. */
+export const isProvinceAdmin = (r: Role | undefined) => r === 'admin' || r === 'manager'
 export const isSuperAdmin = (r: Role | undefined) => r === 'superadmin'
+
+type Approver = Pick<UserProfile, 'role' | 'department'> & { branch?: string }
+
+/** Step 1: the head of the booking's department in its province (or the superadmin). Must match firestore.rules. */
+export const canHeadApprove = (u: Approver, b: Booking) =>
+  b.status === 'pending' &&
+  (isSuperAdmin(u.role) || (u.role === 'admin' && branchOf(u) === branchOf(b) && u.department === b.department))
+
+/** Step 2: the superadmin or the province manager. Must match firestore.rules. */
+export const canFinalApprove = (u: Approver, b: Booking) =>
+  b.status === 'head_approved' &&
+  (isSuperAdmin(u.role) || (u.role === 'manager' && branchOf(u) === branchOf(b)))
+
+/** The requester may hand the vehicle back early while an approved trip is under way. */
+export const canReturnEarly = (b: Booking, now: Date) =>
+  b.status === 'approved' && !b.returnedAt && new Date(b.start) <= now && new Date(b.end) > now
 
 /**
  * Account approval. New sign-ups start as "pending" and cannot use the system
@@ -153,7 +188,10 @@ export function initialsOf(name: string) {
   return (parts[0][0] + (parts[1]?.[0] ?? '')).toUpperCase()
 }
 
-export const ACTIVE_STATUSES: BookingStatus[] = ['pending', 'approved']
+export const ACTIVE_STATUSES: BookingStatus[] = ['pending', 'head_approved', 'approved']
+
+/** Still waiting for one of the two approvals. */
+export const isAwaitingApproval = (s: BookingStatus) => s === 'pending' || s === 'head_approved'
 
 export function overlaps(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) {
   return aStart < bEnd && bStart < aEnd
@@ -225,7 +263,8 @@ export function toDateInputValue(d: Date) {
 }
 
 export const STATUS_LABELS: Record<BookingStatus, { en: string; lo: string }> = {
-  pending: { en: 'Pending', lo: 'ລໍຖ້າອະນຸມັດ' },
+  pending: { en: 'Awaiting department head', lo: 'ລໍຫົວໜ້າພະແນກອະນຸມັດ' },
+  head_approved: { en: 'Awaiting final approval', lo: 'ລໍຜູ້ດູແລລະບົບອະນຸມັດ' },
   approved: { en: 'Approved', lo: 'ອະນຸມັດແລ້ວ' },
   rejected: { en: 'Rejected', lo: 'ຖືກປະຕິເສດ' },
   cancelled: { en: 'Cancelled', lo: 'ຍົກເລີກ' },

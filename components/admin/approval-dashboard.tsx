@@ -23,7 +23,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBookingStore } from '@/components/booking-store'
-import { type Booking, findConflicts, formatRange } from '@/lib/booking-data'
+import { StatusBadge } from '@/components/status-badge'
+import {
+  type Booking,
+  canFinalApprove,
+  canHeadApprove,
+  findConflicts,
+  formatRange,
+  isSuperAdmin,
+} from '@/lib/booking-data'
 
 const initials = (name: string) =>
   name
@@ -34,15 +42,25 @@ const initials = (name: string) =>
     .toUpperCase()
 
 export function ApprovalDashboard() {
-  const { bookings, vehicles, now, approveBooking, rejectBooking, openAttachment } = useBookingStore()
+  const { bookings, vehicles, now, user, approveBooking, rejectBooking, openAttachment } = useBookingStore()
   const [rejecting, setRejecting] = useState<Booking | null>(null)
   const [editing, setEditing] = useState<Booking | null>(null)
   const [reason, setReason] = useState('')
   const [touched, setTouched] = useState(false)
 
+  // Only the requests this user may act on: department heads see step 1 for their own
+  // department, province managers see step 2, the superadmin sees both.
   const pending = bookings
-    .filter((b) => b.status === 'pending')
+    .filter((b) => canHeadApprove(user, b) || canFinalApprove(user, b))
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
+  const waitingElsewhere = bookings.filter(
+    (b) => (b.status === 'pending' || b.status === 'head_approved') && !pending.includes(b),
+  ).length
+  const scopeHint = isSuperAdmin(user.role)
+    ? 'ທ່ານອະນຸມັດໄດ້ທັງຂັ້ນຕອນທີ 1 (ແທນຫົວໜ້າພະແນກ) ແລະ ຂັ້ນຕອນທີ 2 (ຢືນຢັນສຸດທ້າຍ).'
+    : user.role === 'manager'
+      ? 'ຄຳຮ້ອງທີ່ຫົວໜ້າພະແນກອະນຸມັດແລ້ວ ລໍຖ້າທ່ານຢືນຢັນສຸດທ້າຍ ກ່ອນມອບກະແຈລົດ.'
+      : `ຄຳຮ້ອງຂອງ${user.department || 'ພະແນກທ່ານ'} ລໍຖ້າທ່ານອະນຸມັດ (ຂັ້ນຕອນທີ 1). ຈາກນັ້ນຈະສົ່ງໃຫ້ຜູ້ດູແລລະບົບຢືນຢັນ.`
 
   const vehicleOf = (id: string) => vehicles.find((v) => v.id === id)
   const approvedConflicts = (b: Booking) =>
@@ -51,8 +69,12 @@ export function ApprovalDashboard() {
     )
 
   function approve(b: Booking) {
-    approveBooking(b.id)
-    toast.success(`ອະນຸມັດ ${b.id} ແລ້ວ`, { description: `ແຈ້ງໃຫ້ ${b.requester} ຮູ້ແລ້ວ.` })
+    approveBooking(b)
+    if (b.status === 'pending') {
+      toast.success(`ອະນຸມັດ ${b.id} ແລ້ວ (ຂັ້ນຕອນທີ 1)`, { description: 'ສົ່ງຕໍ່ໃຫ້ຜູ້ດູແລລະບົບຢືນຢັນແລ້ວ.' })
+    } else {
+      toast.success(`ອະນຸມັດ ${b.id} ແລ້ວ`, { description: `${b.requester} ສາມາດຮັບກະແຈລົດໄດ້.` })
+    }
   }
 
   function openReject(b: Booking) {
@@ -78,7 +100,10 @@ export function ApprovalDashboard() {
           ຄຳຮ້ອງລໍຖ້າອະນຸມັດ
           <Badge variant="secondary">{pending.length}</Badge>
         </CardTitle>
-        <CardDescription>ລຽງຕາມເວລາເລີ່ມເດີນທາງ. ຄຳຮ້ອງທີ່ຊ້ອນເວລາກັບການເດີນທາງທີ່ອະນຸມັດແລ້ວຈະຖືກໝາຍໄວ້.</CardDescription>
+        <CardDescription>
+          {scopeHint} ລຽງຕາມເວລາເລີ່ມເດີນທາງ. ຄຳຮ້ອງທີ່ຊ້ອນເວລາກັບການເດີນທາງທີ່ອະນຸມັດແລ້ວຈະຖືກໝາຍໄວ້.
+          {waitingElsewhere > 0 && ` ມີອີກ ${waitingElsewhere} ຄຳຮ້ອງທີ່ລໍຜູ້ອະນຸມັດຄົນອື່ນ.`}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         {pending.length === 0 ? (
@@ -103,6 +128,7 @@ export function ApprovalDashboard() {
                     <TableHead>ຈຸດໝາຍປາຍທາງ</TableHead>
                     <TableHead>ຈຸດປະສົງ</TableHead>
                     <TableHead>ຜູ້ຂັບ</TableHead>
+                    <TableHead>ຂັ້ນຕອນ</TableHead>
                     <TableHead className="text-right">ຈັດການ</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -148,6 +174,9 @@ export function ApprovalDashboard() {
                           </div>
                         </TableCell>
                         <TableCell>
+                          <StepCell booking={b} />
+                        </TableCell>
+                        <TableCell>
                           <div className="flex justify-end gap-2">
                             {b.attachmentName && (
                               <Button
@@ -168,7 +197,7 @@ export function ApprovalDashboard() {
                             )}
                             <Button size="sm" className="bg-success text-success-foreground hover:bg-success/85" onClick={() => approve(b)}>
                               <Check data-icon="inline-start" />
-                              ອະນຸມັດ
+                              {approveLabel(b)}
                             </Button>
                             <Button size="sm" variant="destructive" onClick={() => openReject(b)}>
                               <X data-icon="inline-start" />
@@ -201,6 +230,7 @@ export function ApprovalDashboard() {
                       </div>
                       <span className="text-xs text-muted-foreground">{b.id}</span>
                     </div>
+                    <StepCell booking={b} />
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
                       <dt className="text-muted-foreground">ລົດ</dt>
                       <dd className="font-medium">
@@ -237,7 +267,7 @@ export function ApprovalDashboard() {
                     <div className="mt-auto grid grid-cols-2 gap-2">
                       <Button className="bg-success text-success-foreground hover:bg-success/85" onClick={() => approve(b)}>
                         <Check data-icon="inline-start" />
-                        ອະນຸມັດ
+                        {approveLabel(b)}
                       </Button>
                       <Button variant="destructive" onClick={() => openReject(b)}>
                         <X data-icon="inline-start" />
@@ -289,6 +319,19 @@ export function ApprovalDashboard() {
 
       <EditBookingDialog booking={editing} onClose={() => setEditing(null)} />
     </Card>
+  )
+}
+
+const approveLabel = (b: Booking) => (b.status === 'pending' ? 'ອະນຸມັດ' : 'ຢືນຢັນ · ມອບກະແຈ')
+
+function StepCell({ booking }: { booking: Booking }) {
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StatusBadge status={booking.status} />
+      {booking.status === 'head_approved' && booking.headApprovedByName && (
+        <span className="text-xs text-muted-foreground">ຫົວໜ້າພະແນກ: {booking.headApprovedByName}</span>
+      )}
+    </div>
   )
 }
 

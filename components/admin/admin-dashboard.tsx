@@ -1,16 +1,17 @@
 'use client'
 
-import { CarFront, CheckCircle2, ClipboardCheck, Clock, History, Route, Users } from 'lucide-react'
+import { BarChart3, CarFront, CheckCircle2, ClipboardCheck, Clock, History, Route, Users } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useBookingStore } from '@/components/booking-store'
 import { cn } from '@/lib/utils'
-import { ALL_BRANCHES, isSuperAdmin } from '@/lib/booking-data'
+import { ALL_BRANCHES, ROLE_LABELS, canFinalApprove, canHeadApprove, isSuperAdmin } from '@/lib/booking-data'
 import { LiveClock } from '@/components/live-clock'
 import { ApprovalDashboard } from './approval-dashboard'
 import { VehicleManagement } from './vehicle-management'
 import { BookingHistory } from './booking-history'
 import { UserManagement } from './user-management'
+import { UsageStats } from '@/components/usage-stats'
 
 export function AdminDashboard() {
   const { vehicles, bookings, now, branch, user } = useBookingStore()
@@ -21,7 +22,8 @@ export function AdminDashboard() {
       .map((b) => b.vehicleId),
   )
   const availableNow = vehicles.filter((v) => v.status === 'available' && !busyNow.has(v.id)).length
-  const pending = bookings.filter((b) => b.status === 'pending').length
+  // Requests waiting for this user's approval (step 1 or step 2).
+  const pending = bookings.filter((b) => canHeadApprove(user, b) || canFinalApprove(user, b)).length
   const tripsThisMonth = bookings.filter((b) => {
     const d = new Date(b.start)
     return b.status === 'approved' && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
@@ -40,7 +42,7 @@ export function AdminDashboard() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight text-balance">
-            {isSuperAdmin(user.role) ? 'ໜ້າຜູ້ດູແລລະບົບ' : 'ໜ້າຜູ້ດູແລແຂວງ'}
+            {`ໜ້າ${ROLE_LABELS[user.role] ?? ROLE_LABELS.admin}`}
             <span className="text-primary"> · {branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : `ແຂວງ${branch}`}</span>
           </h1>
           <p className="text-sm text-muted-foreground text-pretty">
@@ -90,6 +92,10 @@ export function AdminDashboard() {
             <History data-icon="inline-start" />
             <span>ປະຫວັດ ແລະ ລາຍງານ</span>
           </TabsTrigger>
+          <TabsTrigger value="stats">
+            <BarChart3 data-icon="inline-start" />
+            <span>ສະຖິຕິການນຳໃຊ້</span>
+          </TabsTrigger>
           <TabsTrigger value="users">
             <Users data-icon="inline-start" />
             <span>ຈັດການສິດຜູ້ໃຊ້</span>
@@ -103,6 +109,9 @@ export function AdminDashboard() {
         </TabsContent>
         <TabsContent value="history">
           <BookingHistory />
+        </TabsContent>
+        <TabsContent value="stats">
+          <UsageStats />
         </TabsContent>
         <TabsContent value="users">
           <UserManagement />
