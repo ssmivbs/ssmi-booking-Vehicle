@@ -33,6 +33,13 @@ import { Textarea } from '@/components/ui/textarea'
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
 import {
+  BrowserNotificationPrompt,
+  MyRequestUpdatesList,
+  useFreshOnOpen,
+  useMyRequestUpdates,
+  useOpenMyBookings,
+} from '@/components/request-notifications'
+import {
   type Booking,
   canFinalApprove,
   canHeadApprove,
@@ -56,17 +63,29 @@ export function NotificationBell() {
   // Looked up live, so the dialog closes itself once the booking leaves this user's queue.
   const selected = waiting.find((b) => b.id === selectedId) ?? null
 
+  // Admins book vehicles too: updates on their own requests.
+  const { updates, unread, markAllSeen } = useMyRequestUpdates()
+  const { fresh, onOpenChange } = useFreshOnOpen(unread, markAllSeen)
+  const openMyBookings = useOpenMyBookings()
+  const count = waiting.length + unread.length
+
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o)
+          onOpenChange(o)
+        }}
+      >
         <PopoverTrigger
           render={<Button variant="ghost" size="icon" className="relative" />}
-          aria-label={`ມີ ${waiting.length} ຄຳຮ້ອງລໍຖ້າອະນຸມັດ`}
+          aria-label={`ມີ ${waiting.length} ຄຳຮ້ອງລໍຖ້າອະນຸມັດ${unread.length > 0 ? `, ${unread.length} ການແຈ້ງເຕືອນໃໝ່` : ''}`}
         >
           <Bell />
-          {waiting.length > 0 && (
+          {count > 0 && (
             <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-destructive text-[10px] font-semibold text-white">
-              {waiting.length > 9 ? '9+' : waiting.length}
+              {count > 9 ? '9+' : count}
             </span>
           )}
         </PopoverTrigger>
@@ -75,26 +94,44 @@ export function NotificationBell() {
             <span className="font-semibold">ການແຈ້ງເຕືອນ</span>
             <span className="text-xs text-muted-foreground">ລໍຖ້າທ່ານອະນຸມັດ {waiting.length} ລາຍການ</span>
           </div>
-          {waiting.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-muted-foreground">
-              <Inbox className="size-8" aria-hidden="true" />
-              <span>ບໍ່ມີຄຳຮ້ອງທີ່ລໍຖ້າທ່ານອະນຸມັດ</span>
-            </div>
-          ) : (
-            <ul className="max-h-[60svh] overflow-y-auto py-1">
-              {waiting.map((b) => (
-                <li key={b.id}>
-                  <NotificationItem
-                    booking={b}
-                    onOpen={() => {
-                      setOpen(false)
-                      setSelectedId(b.id)
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="max-h-[60svh] overflow-y-auto">
+            {waiting.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-muted-foreground">
+                <Inbox className="size-8" aria-hidden="true" />
+                <span>ບໍ່ມີຄຳຮ້ອງທີ່ລໍຖ້າທ່ານອະນຸມັດ</span>
+              </div>
+            ) : (
+              <ul className="py-1">
+                {waiting.map((b) => (
+                  <li key={b.id}>
+                    <NotificationItem
+                      booking={b}
+                      onOpen={() => {
+                        setOpen(false)
+                        setSelectedId(b.id)
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {updates.length > 0 && (
+              <>
+                <div className="border-y bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground">
+                  ສະຖານະຄຳຂໍຂອງທ່ານ
+                </div>
+                <MyRequestUpdatesList
+                  updates={updates}
+                  fresh={fresh}
+                  onPick={() => {
+                    setOpen(false)
+                    openMyBookings()
+                  }}
+                />
+              </>
+            )}
+          </div>
+          <BrowserNotificationPrompt />
         </PopoverContent>
       </Popover>
 
@@ -132,7 +169,7 @@ function NotificationItem({ booking: b, onOpen }: { booking: Booking; onOpen: ()
           <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
           {b.destination}
         </span>
-        <StatusBadge status={b.status} className="mt-0.5" />
+        <StatusBadge status={b.status} branch={b} className="mt-0.5" />
       </div>
       <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </button>
@@ -204,7 +241,7 @@ function BookingReviewDialog({ booking, onClose }: { booking: Booking | null; on
                 <span className="font-semibold">{b.requester}</span>
                 <span className="text-xs text-muted-foreground">{b.department}</span>
               </div>
-              <StatusBadge status={b.status} />
+              <StatusBadge status={b.status} branch={b} />
             </div>
 
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2.5 text-sm">

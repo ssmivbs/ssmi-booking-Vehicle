@@ -327,7 +327,7 @@ const approveLabel = (b: Booking) => (b.status === 'pending' ? 'ອະນຸມ�
 function StepCell({ booking }: { booking: Booking }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      <StatusBadge status={booking.status} />
+      <StatusBadge status={booking.status} branch={booking} />
       {booking.status === 'head_approved' && booking.headApprovedByName && (
         <span className="text-xs text-muted-foreground">ຫົວໜ້າພະແນກ: {booking.headApprovedByName}</span>
       )}

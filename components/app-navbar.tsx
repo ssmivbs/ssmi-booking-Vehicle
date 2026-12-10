@@ -20,6 +20,7 @@ import { useAuth } from '@/components/auth-provider'
 import { type Role, useBookingStore } from '@/components/booking-store'
 import { ProfileDialog } from '@/components/profile-dialog'
 import { NotificationBell } from '@/components/admin/notification-bell'
+import { RequestStatusWatcher, UserNotificationBell } from '@/components/request-notifications'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   ALL_BRANCHES,
@@ -112,7 +113,8 @@ export function AppNavbar({ role = 'user' }: { role?: Role }) {
             </Button>
           )}
 
-          {admin && <NotificationBell />}
+          {admin ? <NotificationBell /> : <UserNotificationBell />}
+          <RequestStatusWatcher />
 
           <DropdownMenu>
             <DropdownMenuTrigger

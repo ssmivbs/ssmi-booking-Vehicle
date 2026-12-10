@@ -43,6 +43,12 @@ export interface Vehicle {
   type: VehicleType
   seats: number
   status: VehicleStatus
+  /** Photo as a JPEG data URL (shrunk in the browser, see resizeVehiclePhoto). */
+  photo?: string
+  /** Last move between provinces: where it came from, when (ISO) and who moved it. */
+  transferredFrom?: string
+  transferredAt?: string
+  transferredByName?: string
 }
 
 /** Firestore: vehicleRepairs/{id} — one record each time a vehicle goes out for repair. */
@@ -88,7 +94,7 @@ export const DEPARTMENTS = [
 export const MAX_ATTACHMENT_BYTES = 700 * 1024
 
 /**
- * Two-step approval:
+ * Two-step approval (one-step in SINGLE_STEP_BRANCHES: pending → approved by the province manager):
  *   pending       → waits for the head of the requester's department (ຫົວໜ້າພະແນກ)
  *   head_approved → the head approved; waits for the system admin / province manager
  *   approved      → fully approved; the vehicle key may be handed out
@@ -117,6 +123,8 @@ export interface Booking {
   headApprovedByName?: string
   /** Set when the vehicle was returned before the booked end; `end` is moved to this time. */
   returnedAt?: string
+  /** Last change to the booking (ISO): approval, rejection, edit. */
+  updatedAt?: string
 }
 
 /**
@@ -146,15 +154,42 @@ export const isSuperAdmin = (r: Role | undefined) => r === 'superadmin'
 
 type Approver = Pick<UserProfile, 'role' | 'department'> & { branch?: string }
 
+/**
+ * Provinces with one-step approval: the province manager (ຜູ້ຄຸ້ມຄອງແຂວງ) approves a
+ * pending booking directly, with no department-head step. Must match firestore.rules.
+ */
+export const SINGLE_STEP_BRANCHES: readonly string[] = [
+  'ໄຊຍະບູລີ',
+  'ອຸດົມໄຊ',
+  'ບໍ່ແກ້ວ',
+  'ຫຼວງນ້ຳທາ',
+  'ຜົ້ງສາລີ',
+  'ນະຄອນຫຼວງວຽງຈັນ',
+  'ໄຊສົມບູນ',
+]
+
+export const isSingleStepBranch = (x: { branch?: string } | null | undefined) =>
+  SINGLE_STEP_BRANCHES.includes(branchOf(x))
+
 /** Step 1: the head of the booking's department in its province (or the superadmin). Must match firestore.rules. */
 export const canHeadApprove = (u: Approver, b: Booking) =>
   b.status === 'pending' &&
+  !isSingleStepBranch(b) &&
   (isSuperAdmin(u.role) || (u.role === 'admin' && branchOf(u) === branchOf(b) && u.department === b.department))
 
-/** Step 2: the superadmin or the province manager. Must match firestore.rules. */
+/**
+ * Step 2: the superadmin or the province manager. In a one-step province they approve
+ * a pending booking directly. Must match firestore.rules.
+ */
 export const canFinalApprove = (u: Approver, b: Booking) =>
-  b.status === 'head_approved' &&
+  (b.status === 'head_approved' || (b.status === 'pending' && isSingleStepBranch(b))) &&
   (isSuperAdmin(u.role) || (u.role === 'manager' && branchOf(u) === branchOf(b)))
+
+/** Badge text for a booking's status; a pending booking in a one-step province waits for the manager. */
+export const statusLabel = (status: BookingStatus, branch?: { branch?: string } | null) =>
+  status === 'pending' && branch && isSingleStepBranch(branch)
+    ? 'ລໍຜູ້ຄຸ້ມຄອງແຂວງອະນຸມັດ'
+    : STATUS_LABELS[status].lo
 
 /** The requester may hand the vehicle back early while an approved trip is under way. */
 export const canReturnEarly = (b: Booking, now: Date) =>

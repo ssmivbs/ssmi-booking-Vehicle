@@ -21,6 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
+import { BookingDetailsDialog } from './booking-details-dialog'
 import { type Booking, canReturnEarly, formatDateTime, formatRange, isAwaitingApproval } from '@/lib/booking-data'
 
 type Filter = 'all' | 'upcoming' | 'past'
@@ -37,6 +38,7 @@ export function MyBookings({
   const [toCancel, setToCancel] = useState<Booking | null>(null)
   const [toReturn, setToReturn] = useState<Booking | null>(null)
   const [returning, setReturning] = useState(false)
+  const [detailsId, setDetailsId] = useState<string | null>(null)
   // Ticks so the "return early" button appears once a trip starts, without a reload.
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -73,6 +75,17 @@ export function MyBookings({
     (isAwaitingApproval(b.status) || b.status === 'approved') && new Date(b.start) > now
   // Only requests the admin has not acted on yet can be changed.
   const canEdit = (b: Booking) => b.status === 'pending' && new Date(b.start) > now
+  // Looked up live so the dialog follows status changes while open.
+  const details = detailsId ? (bookings.find((b) => b.id === detailsId) ?? null) : null
+  const openDetails = (b: Booking) => setDetailsId(b.id)
+  const onRowKey = (e: React.KeyboardEvent, b: Booking) => {
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      openDetails(b)
+    }
+  }
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation()
 
   return (
     <Card>
@@ -80,7 +93,7 @@ export function MyBookings({
         <CardTitle className="flex flex-wrap items-center gap-2">
           ຕິດຕາມສະຖານະການຈອງ
         </CardTitle>
-        <CardDescription>ຕິດຕາມສະຖານະການອະນຸມັດຄຳຮ້ອງຂໍຈອງລົດຂອງທ່ານ.</CardDescription>
+        <CardDescription>ຕິດຕາມສະຖານະການອະນຸມັດຄຳຮ້ອງຂໍຈອງລົດຂອງທ່ານ. ກົດທີ່ລາຍການເພື່ອເບິ່ງລາຍລະອຽດທັງໝົດ.</CardDescription>
         <CardAction className="hidden sm:block">
           <Button onClick={onNewRequest}>
             <Plus data-icon="inline-start" />
@@ -134,7 +147,14 @@ export function MyBookings({
                   {mine.map((b) => {
                     const v = vehicleOf(b.vehicleId)
                     return (
-                      <TableRow key={b.id}>
+                      <TableRow
+                        key={b.id}
+                        tabIndex={0}
+                        aria-label={`ເບິ່ງລາຍລະອຽດ ${b.id}`}
+                        onClick={() => openDetails(b)}
+                        onKeyDown={(e) => onRowKey(e, b)}
+                        className="cursor-pointer focus-visible:bg-muted/50 focus-visible:outline-none"
+                      >
                         <TableCell>
                           <div className="flex flex-col">
                             <span className="font-medium">{v?.model ?? 'ລົດຖືກລຶບແລ້ວ'}</span>
@@ -150,7 +170,7 @@ export function MyBookings({
                           <StatusCell booking={b} now={now} />
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
+                          <div className="flex justify-end gap-2" onClick={stop} onKeyDown={stop}>
                             {canEdit(b) && (
                               <Button variant="outline" size="sm" onClick={() => onEdit(b)}>
                                 <Pencil data-icon="inline-start" />
@@ -182,7 +202,14 @@ export function MyBookings({
               {mine.map((b) => {
                 const v = vehicleOf(b.vehicleId)
                 return (
-                  <li key={b.id} className="flex flex-col gap-3 rounded-lg border p-4">
+                  <li
+                    key={b.id}
+                    tabIndex={0}
+                    aria-label={`ເບິ່ງລາຍລະອຽດ ${b.id}`}
+                    onClick={() => openDetails(b)}
+                    onKeyDown={(e) => onRowKey(e, b)}
+                    className="flex cursor-pointer flex-col gap-3 rounded-lg border p-4 transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex flex-col">
                         <span className="font-medium">{v?.model ?? 'ລົດຖືກລຶບແລ້ວ'}</span>
@@ -190,7 +217,7 @@ export function MyBookings({
                           {v?.plate} · {b.id}
                         </span>
                       </div>
-                      <StatusBadge status={b.status} />
+                      <StatusBadge status={b.status} branch={b} />
                     </div>
                     <dl className="flex flex-col gap-1.5 text-sm text-muted-foreground">
                       <div className="flex items-center gap-2">
@@ -217,13 +244,13 @@ export function MyBookings({
                     )}
                     {b.status === 'approved' && <TripNote booking={b} now={now} />}
                     {canReturnEarly(b, now) && (
-                      <Button size="sm" onClick={() => setToReturn(b)}>
+                      <Button size="sm" onClick={(e) => { e.stopPropagation(); setToReturn(b) }}>
                         <Undo2 data-icon="inline-start" />
                         ສົ່ງລົດຄືນກ່ອນກຳນົດ
                       </Button>
                     )}
                     {(canEdit(b) || canCancel(b)) && (
-                      <div className="grid grid-cols-2 gap-2 empty:hidden">
+                      <div className="grid grid-cols-2 gap-2 empty:hidden" onClick={stop} onKeyDown={stop}>
                         {canEdit(b) && (
                           <Button variant="outline" size="sm" onClick={() => onEdit(b)}>
                             <Pencil data-icon="inline-start" />
@@ -250,6 +277,35 @@ export function MyBookings({
           </>
         )}
       </CardContent>
+
+      <BookingDetailsDialog
+        booking={details}
+        onClose={() => setDetailsId(null)}
+        onEdit={
+          details && canEdit(details)
+            ? () => {
+                setDetailsId(null)
+                onEdit(details)
+              }
+            : undefined
+        }
+        onCancel={
+          details && canCancel(details)
+            ? () => {
+                setDetailsId(null)
+                setToCancel(details)
+              }
+            : undefined
+        }
+        onReturn={
+          details && canReturnEarly(details, now)
+            ? () => {
+                setDetailsId(null)
+                setToReturn(details)
+              }
+            : undefined
+        }
+      />
 
       <AlertDialog open={!!toCancel} onOpenChange={(open) => !open && setToCancel(null)}>
         <AlertDialogContent>
@@ -342,7 +398,7 @@ function StatusCell({ booking, now }: { booking: Booking; now: Date }) {
     )
   }
   if (booking.status !== 'rejected' || !booking.rejectionReason) {
-    return <StatusBadge status={booking.status} />
+    return <StatusBadge status={booking.status} branch={booking} />
   }
   return (
     <div className="flex flex-col items-start gap-1">

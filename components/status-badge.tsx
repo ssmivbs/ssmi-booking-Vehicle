@@ -1,7 +1,7 @@
 import { Ban, CheckCircle2, Clock, UserCheck, XCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { type BookingStatus, STATUS_LABELS } from '@/lib/booking-data'
+import { type BookingStatus, statusLabel } from '@/lib/booking-data'
 
 const STYLES: Record<BookingStatus, string> = {
   pending: 'border-warning/40 bg-warning/15 text-warning-foreground',
@@ -19,12 +19,21 @@ const ICONS = {
   cancelled: Ban,
 }
 
-export function StatusBadge({ status, className }: { status: BookingStatus; className?: string }) {
+export function StatusBadge({
+  status,
+  branch,
+  className,
+}: {
+  status: BookingStatus
+  /** The booking's province: a pending booking in a one-step province waits for the manager. */
+  branch?: { branch?: string }
+  className?: string
+}) {
   const Icon = ICONS[status]
   return (
     <Badge variant="outline" className={cn(STYLES[status], className)}>
       <Icon data-icon="inline-start" aria-hidden="true" />
-      {STATUS_LABELS[status].lo}
+      {statusLabel(status, branch)}
     </Badge>
   )
 }

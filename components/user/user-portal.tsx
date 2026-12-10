@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BarChart3, CalendarClock, CarFront, ClipboardList, FilePlus2, Plus } from 'lucide-react'
 import { LiveClock } from '@/components/live-clock'
 import { Button } from '@/components/ui/button'
@@ -11,11 +11,27 @@ import { AvailabilityView } from './availability-view'
 import { BookingForm, type BookingPrefill } from './booking-form'
 import { MyBookings } from './my-bookings'
 import { UsageStats } from '@/components/usage-stats'
+import { OPEN_MY_BOOKINGS_EVENT } from '@/components/request-notifications'
 import { ACTIVE_STATUSES, type Booking } from '@/lib/booking-data'
 
 export function UserPortal() {
   const { bookings, user, vehicles, now } = useBookingStore()
   const [tab, setTab] = useState('availability')
+
+  // A notification opens "my bookings": by event on this page, or ?tab=mine from another page.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('tab') === 'mine') {
+      setTab('mine')
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+    const open = () => {
+      setEditing(null)
+      setTab('mine')
+    }
+    window.addEventListener(OPEN_MY_BOOKINGS_EVENT, open)
+    return () => window.removeEventListener(OPEN_MY_BOOKINGS_EVENT, open)
+  }, [])
   const [prefill, setPrefill] = useState<BookingPrefill | null>(null)
   const [editing, setEditing] = useState<Booking | null>(null)
 

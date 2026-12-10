@@ -25,6 +25,7 @@ import {
   BRANCHES,
   branchOf,
   isAdminRole,
+  isSingleStepBranch,
   isSuperAdmin,
   type Booking,
   type Role,
@@ -77,6 +78,8 @@ interface BookingStore {
   addVehicle: (vehicle: Omit<Vehicle, 'id'>) => void
   updateVehicle: (vehicle: Vehicle) => void
   deleteVehicle: (id: string) => void
+  /** Moves a vehicle to another province, recording where it came from and who moved it. */
+  transferVehicle: (vehicle: Vehicle, toBranch: string) => Promise<void>
 }
 
 const BookingContext = createContext<BookingStore | null>(null)
@@ -109,6 +112,7 @@ function toBooking(id: string, d: DocumentData): Booking {
     ...(d.rejectionReason ? { rejectionReason: d.rejectionReason } : {}),
     ...(d.headApprovedByName ? { headApprovedByName: d.headApprovedByName } : {}),
     ...(d.returnedAt ? { returnedAt: toIso(d.returnedAt) } : {}),
+    ...(d.updatedAt ? { updatedAt: toIso(d.updatedAt) } : {}),
   }
 }
 
@@ -121,6 +125,10 @@ function toVehicle(id: string, d: DocumentData): Vehicle {
     seats: d.seats,
     status: d.status,
     ...(d.branch !== undefined ? { branch: d.branch } : {}),
+    ...(d.photo ? { photo: d.photo } : {}),
+    ...(d.transferredFrom ? { transferredFrom: d.transferredFrom } : {}),
+    ...(d.transferredAt ? { transferredAt: toIso(d.transferredAt) } : {}),
+    ...(d.transferredByName ? { transferredByName: d.transferredByName } : {}),
   }
 }
 
@@ -168,7 +176,7 @@ export function BookingProvider({
     }
     const unsubVehicles = onSnapshot(
       query(collection(db, 'vehicles'), orderBy('model')),
-      (snap) => setVehicles(snap.docs.map((d) => toVehicle(d.id, d.data()))),
+      (snap) => setVehicles(snap.docs.map((d) => toVehicle(d.id, d.data({ serverTimestamps: 'estimate' })))),
       onError('vehicles', () => setVehicles([])),
     )
     const unsubBookings = onSnapshot(
@@ -300,7 +308,7 @@ export function BookingProvider({
       approveBooking: (b) =>
         setStatus(
           b.id,
-          b.status === 'pending'
+          b.status === 'pending' && !isSingleStepBranch(b)
             ? { status: 'head_approved', headApprovedBy: profile.id, headApprovedByName: profile.name }
             : { status: 'approved', reviewedBy: profile.id },
         ),
@@ -323,8 +331,24 @@ export function BookingProvider({
           }),
         ),
       updateVehicle: ({ id, ...vehicle }) =>
-        report(updateDoc(doc(db, 'vehicles', id), { ...vehicle, updatedAt: serverTimestamp() })),
+        report(
+          updateDoc(doc(db, 'vehicles', id), {
+            ...vehicle,
+            // A removed photo is deleted from the document, not saved as undefined.
+            photo: vehicle.photo || deleteField(),
+            updatedAt: serverTimestamp(),
+          }),
+        ),
       deleteVehicle: (id) => report(deleteDoc(doc(db, 'vehicles', id))),
+      transferVehicle: async (vehicle, toBranch) => {
+        await updateDoc(doc(db, 'vehicles', vehicle.id), {
+          branch: toBranch,
+          transferredFrom: branchOf(vehicle),
+          transferredAt: serverTimestamp(),
+          transferredByName: profile.name,
+          updatedAt: serverTimestamp(),
+        })
+      },
     }
   }, [now, profile, vehicles, bookings, pickedBranch])
 

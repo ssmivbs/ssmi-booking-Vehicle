@@ -3,7 +3,10 @@ rules_version = '2';
 // Schema
 //   users/{uid}       name, email, department, role ('user' | 'admin' | 'manager' | 'superadmin'), branch?, status?,
 //                     position?, phone?, photoURL? (inline JPEG data URL), createdAt, updatedAt?
-//   vehicles/{id}     plate, model, type, seats, status ('available' | 'maintenance'), branch?, createdAt, updatedAt
+//   vehicles/{id}     plate, model, type, seats, status ('available' | 'maintenance'), branch?,
+//                     photo? (JPEG data URL, shrunk in the browser),
+//                     transferredFrom?, transferredAt?, transferredByName? (last move between provinces),
+//                     createdAt, updatedAt
 //   vehicleRepairs/{id} vehicleId, plate, model, issue, location, startDate, endDate (YYYY-MM-DD), branch?,
 //                     completed?, createdBy, createdByName, createdAt, updatedAt?
 //   bookings/{id}     vehicleId, requesterId, requester, department, branch?, start (timestamp), end (timestamp),
@@ -24,7 +27,8 @@ rules_version = '2';
 //   superadmin — manages every province; may give either approval.
 //
 // Booking approval: pending → head_approved (department head) → approved (superadmin or
-// province manager). Only an approved booking may have its vehicle key handed out.
+// province manager). In the one-step provinces (isSingleStep) the province manager approves
+// directly: pending → approved. Only an approved booking may have its vehicle key handed out.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -128,10 +132,24 @@ service cloud.firestore {
       allow delete: if canManageRepairs(resource.data);
     }
 
+    // The 8 provinces. Must match BRANCHES in lib/booking-data.ts.
+    function validBranch(b) {
+      return b in ['ຫຼວງພະບາງ', 'ໄຊຍະບູລີ', 'ອຸດົມໄຊ', 'ບໍ່ແກ້ວ', 'ຫຼວງນ້ຳທາ', 'ຜົ້ງສາລີ', 'ນະຄອນຫຼວງວຽງຈັນ', 'ໄຊສົມບູນ'];
+    }
+
     match /vehicles/{vehicleId} {
       allow read: if signedIn();
       allow create: if adminOf(request.resource.data);
-      allow update: if adminOf(resource.data) && adminOf(request.resource.data);
+      allow update: if (adminOf(resource.data) && adminOf(request.resource.data))
+        // Transfer out: a province admin sends their own vehicle to another province,
+        // changing nothing but the province and the transfer record.
+        || (isProvinceAdmin()
+            && branchOf(resource.data) == myBranch()
+            && validBranch(request.resource.data.get('branch', ''))
+            && request.resource.data.branch != myBranch()
+            && request.resource.data.transferredFrom == myBranch()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['branch', 'transferredFrom', 'transferredAt', 'transferredByName', 'updatedAt']));
       allow delete: if adminOf(resource.data);
     }
 
@@ -151,13 +169,20 @@ service cloud.firestore {
         return isSuper() || (signedIn() && myRole() == 'manager' && branchOf(data) == myBranch());
       }
 
+      // One-step provinces: the province manager approves a pending booking directly.
+      // Must match SINGLE_STEP_BRANCHES in lib/booking-data.ts.
+      function isSingleStep(data) {
+        return branchOf(data) in ['ໄຊຍະບູລີ', 'ອຸດົມໄຊ', 'ບໍ່ແກ້ວ', 'ຫຼວງນ້ຳທາ', 'ຜົ້ງສາລີ', 'ນະຄອນຫຼວງວຽງຈັນ', 'ໄຊສົມບູນ'];
+      }
+
       // Admins may change a booking's status only along the approval path.
       function statusMoveOk() {
         let from = resource.data.status;
         let to = request.resource.data.status;
         return to == from
           || to in ['rejected', 'cancelled']
-          || (from == 'pending' && to == 'head_approved' && isHeadOf(resource.data))
+          || (from == 'pending' && to == 'head_approved' && !isSingleStep(resource.data) && isHeadOf(resource.data))
+          || (from == 'pending' && to == 'approved' && isSingleStep(resource.data) && isFinalApprover(resource.data))
           || (from == 'head_approved' && to == 'approved' && isFinalApprover(resource.data));
       }
 

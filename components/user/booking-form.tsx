@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { useBookingStore } from '@/components/booking-store'
+import { VehiclePhoto } from '@/components/vehicle-photo'
 import { StatusBadge } from '@/components/status-badge'
 import { DateInput } from '@/components/date-input'
 import {
@@ -208,7 +209,7 @@ export function BookingForm({
                   <ul className="mt-2 flex flex-col gap-1.5">
                     {conflicts.map((c) => (
                       <li key={c.id} className="flex flex-wrap items-center gap-2 text-foreground">
-                        <StatusBadge status={c.status} />
+                        <StatusBadge status={c.status} branch={c} />
                         <span className="font-medium">{formatRange(c.start, c.end)}</span>
                         <span className="text-muted-foreground">
                           · {c.requester} → {c.destination}
@@ -265,7 +266,8 @@ export function BookingForm({
                       {vehicles.map((v) => (
                         <SelectItem key={v.id} value={v.id} disabled={v.status === 'maintenance'}>
                           <span className="flex w-full items-center justify-between gap-3">
-                            <span>
+                            <span className="flex items-center gap-2">
+                              <VehiclePhoto vehicle={v} className="h-7 w-10" zoomable={false} />
                               {v.model} · {v.plate}
                             </span>
                             <span className="text-xs text-muted-foreground">
@@ -460,6 +462,7 @@ export function BookingForm({
           <CardContent>
             {vehicle ? (
               <div className="flex flex-col gap-3 text-sm">
+                <VehiclePhoto vehicle={vehicle} className="aspect-video w-full" />
                 <div className="flex flex-col gap-1">
                   <span className="font-semibold">{vehicle.model}</span>
                   <span className="w-fit rounded border bg-muted px-1.5 py-px text-xs font-medium">{vehicle.plate}</span>

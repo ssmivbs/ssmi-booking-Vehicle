@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
 import { DateInput } from '@/components/date-input'
-import { type Booking, type BookingStatus, ALL_BRANCHES, STATUS_LABELS, branchOf, formatDate, formatDateTime, formatRange } from '@/lib/booking-data'
+import { type Booking, type BookingStatus, ALL_BRANCHES, STATUS_LABELS, statusLabel, branchOf, formatDate, formatDateTime, formatRange } from '@/lib/booking-data'
 
 const STATUS_ITEMS = [
   { value: 'all', label: 'ທຸກສະຖານະ' },
@@ -68,7 +68,7 @@ export function BookingHistory() {
         b.destination,
         b.purpose,
         b.driver,
-        STATUS_LABELS[b.status].lo,
+        statusLabel(b.status, b),
         b.rejectionReason ?? '',
       ]
         .map(csvCell)
@@ -127,11 +127,11 @@ export function BookingHistory() {
 
       // Filter summary
       const plateLabel = plateItems.find((p) => p.value === plate)?.label ?? ''
-      const statusLabel = STATUS_ITEMS.find((s) => s.value === status)?.label ?? ''
+      const statusText = STATUS_ITEMS.find((s) => s.value === status)?.label ?? ''
       const dateLabel = from || to ? `${from ? formatDate(`${from}T00:00:00`) : '…'} – ${to ? formatDate(`${to}T00:00:00`) : '…'}` : 'ທຸກວັນທີ'
       ws.mergeCells(2, 1, 2, lastCol)
       const sub = ws.getCell(2, 1)
-      sub.value = `ແຂວງ: ${branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : branch}   |   ລົດ: ${plateLabel}   |   ສະຖານະ: ${statusLabel}   |   ວັນທີ: ${dateLabel}   |   ຈຳນວນ: ${rows.length} ລາຍການ   |   ສົ່ງອອກເມື່ອ: ${formatDateTime(new Date())}`
+      sub.value = `ແຂວງ: ${branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : branch}   |   ລົດ: ${plateLabel}   |   ສະຖານະ: ${statusText}   |   ວັນທີ: ${dateLabel}   |   ຈຳນວນ: ${rows.length} ລາຍການ   |   ສົ່ງອອກເມື່ອ: ${formatDateTime(new Date())}`
       sub.font = { name: FONT, size: 10, italic: true, color: { argb: 'FF595959' } }
       sub.alignment = { horizontal: 'center', vertical: 'middle' }
       ws.getRow(2).height = 20
@@ -179,7 +179,7 @@ export function BookingHistory() {
           b.destination,
           b.purpose,
           b.driver,
-          STATUS_LABELS[b.status].lo,
+          statusLabel(b.status, b),
           b.rejectionReason ?? '',
         ]
         const zebra = idx % 2 === 1
@@ -358,7 +358,7 @@ export function BookingHistory() {
                       <TableCell className="whitespace-nowrap">{b.driver}</TableCell>
                       <TableCell>
                         <div className="flex flex-col items-start gap-1">
-                          <StatusBadge status={b.status} />
+                          <StatusBadge status={b.status} branch={b} />
                           {b.rejectionReason && (
                             <span className="max-w-48 truncate text-xs text-muted-foreground" title={b.rejectionReason}>
                               {b.rejectionReason}
