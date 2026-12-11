@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useBookingStore } from '@/components/booking-store'
 import { StatusBadge } from '@/components/status-badge'
 import { DateInput } from '@/components/date-input'
+import { DeptStaffFilter, departmentItemsOf, staffItemsOf } from '@/components/dept-staff-filter'
 import { type Booking, type BookingStatus, ALL_BRANCHES, STATUS_LABELS, statusLabel, branchOf, formatDate, formatDateTime, formatRange } from '@/lib/booking-data'
 
 const STATUS_ITEMS = [
@@ -29,6 +30,8 @@ export function BookingHistory() {
   const [editing, setEditing] = useState<Booking | null>(null)
   const [plate, setPlate] = useState('all')
   const [status, setStatus] = useState('all')
+  const [dept, setDept] = useState('all')
+  const [person, setPerson] = useState('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -39,6 +42,9 @@ export function BookingHistory() {
     ...vehicles.map((v) => ({ value: v.id, label: `${v.plate} · ${v.model}` })),
   ]
 
+  const deptItems = departmentItemsOf(bookings)
+  const staffItems = staffItemsOf(bookings, dept)
+
   const fromDate = from ? new Date(`${from}T00:00:00`) : null
   const toDate = to ? new Date(`${to}T23:59:59`) : null
   const rangeInvalid = !!fromDate && !!toDate && toDate < fromDate
@@ -46,11 +52,13 @@ export function BookingHistory() {
   const rows = bookings
     .filter((b) => plate === 'all' || b.vehicleId === plate)
     .filter((b) => status === 'all' || b.status === status)
+    .filter((b) => dept === 'all' || b.department === dept)
+    .filter((b) => person === 'all' || b.requesterId === person)
     .filter((b) => (rangeInvalid ? true : !fromDate || new Date(b.end) >= fromDate))
     .filter((b) => (rangeInvalid ? true : !toDate || new Date(b.start) <= toDate))
     .sort((a, b) => new Date(b.start).getTime() - new Date(a.start).getTime())
 
-  const hasFilters = plate !== 'all' || status !== 'all' || from || to
+  const hasFilters = plate !== 'all' || status !== 'all' || dept !== 'all' || person !== 'all' || from || to
 
   function exportCsv() {
     const header = ['ລະຫັດການຈອງ', 'ທະບຽນລົດ', 'ລົດ', 'ຜູ້ຂໍຈອງ', 'ພະແນກ', 'ແຂວງ', 'ເລີ່ມ', 'ສິ້ນສຸດ', 'ຈຸດໝາຍປາຍທາງ', 'ຈຸດປະສົງ', 'ຜູ້ຂັບ', 'ສະຖານະ', 'ເຫດຜົນການປະຕິເສດ']
@@ -131,7 +139,9 @@ export function BookingHistory() {
       const dateLabel = from || to ? `${from ? formatDate(`${from}T00:00:00`) : '…'} – ${to ? formatDate(`${to}T00:00:00`) : '…'}` : 'ທຸກວັນທີ'
       ws.mergeCells(2, 1, 2, lastCol)
       const sub = ws.getCell(2, 1)
-      sub.value = `ແຂວງ: ${branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : branch}   |   ລົດ: ${plateLabel}   |   ສະຖານະ: ${statusText}   |   ວັນທີ: ${dateLabel}   |   ຈຳນວນ: ${rows.length} ລາຍການ   |   ສົ່ງອອກເມື່ອ: ${formatDateTime(new Date())}`
+      const deptText = dept === 'all' ? 'ທຸກພະແນກ' : dept
+      const personText = person === 'all' ? 'ທຸກຄົນ' : (staffItems.find((s) => s.value === person)?.label ?? '')
+      sub.value = `ແຂວງ: ${branch === ALL_BRANCHES ? 'ທຸກແຂວງ' : branch}   |   ພະແນກ: ${deptText}   |   ຜູ້ຂໍຈອງ: ${personText}   |   ລົດ: ${plateLabel}   |   ສະຖານະ: ${statusText}   |   ວັນທີ: ${dateLabel}   |   ຈຳນວນ: ${rows.length} ລາຍການ   |   ສົ່ງອອກເມື່ອ: ${formatDateTime(new Date())}`
       sub.font = { name: FONT, size: 10, italic: true, color: { argb: 'FF595959' } }
       sub.alignment = { horizontal: 'center', vertical: 'middle' }
       ws.getRow(2).height = 20
@@ -241,7 +251,19 @@ export function BookingHistory() {
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:items-end">
+        <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+          <DeptStaffFilter
+            idPrefix="h"
+            deptItems={deptItems}
+            staffItems={staffItems}
+            dept={dept}
+            person={person}
+            onDeptChange={(d) => {
+              setDept(d)
+              setPerson('all')
+            }}
+            onPersonChange={setPerson}
+          />
           <Field>
             <FieldLabel htmlFor="f-plate">ທະບຽນລົດ</FieldLabel>
             <Select items={plateItems} value={plate} onValueChange={(v) => setPlate((v as string) ?? 'all')}>
@@ -298,6 +320,8 @@ export function BookingHistory() {
             onClick={() => {
               setPlate('all')
               setStatus('all')
+              setDept('all')
+              setPerson('all')
               setFrom('')
               setTo('')
             }}

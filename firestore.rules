@@ -78,7 +78,10 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Approved staff may read other profiles, for the staff picker in the booking form
+      // (choose a department, then its staff). Accounts still waiting for approval may not.
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin()
+        || me().get('status', 'active') == 'active');
       // A new account can only create its own profile, and only as a normal user.
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.role == 'user';

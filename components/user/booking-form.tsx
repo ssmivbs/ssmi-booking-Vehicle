@@ -15,9 +15,12 @@ import { useBookingStore } from '@/components/booking-store'
 import { VehiclePhoto } from '@/components/vehicle-photo'
 import { StatusBadge } from '@/components/status-badge'
 import { DateInput } from '@/components/date-input'
+import { splitNames, useStaff } from '@/components/use-staff'
+import { cn } from '@/lib/utils'
 import {
   type Booking,
   DEPARTMENTS,
+  branchOf,
   MAX_ATTACHMENT_BYTES,
   findConflicts,
   formatRange,
@@ -125,6 +128,24 @@ export function BookingForm({
   }
   const hasMissing = Object.values(missing).some(Boolean)
   const blocked = startInPast || endBeforeStart || conflicts.length > 0 || inMaintenance
+
+  // Staff of the chosen department, in the province of the chosen vehicle (or the user's own).
+  const staff = useStaff()
+  const staffBranch = branchOf(vehicle ?? user)
+  const deptStaff = useMemo(
+    () =>
+      (staff ?? []).filter(
+        (s) => department && s.department === department && branchOf(s) === staffBranch && s.id !== user.id,
+      ),
+    [staff, department, staffBranch, user.id],
+  )
+  const companionNames = splitNames(companions)
+  function toggleCompanion(name: string) {
+    const next = companionNames.includes(name)
+      ? companionNames.filter((n) => n !== name)
+      : [...companionNames, name]
+    setCompanions(next.join(', '))
+  }
 
   const vehicleItems = vehicles.map((v) => ({
     value: v.id,
@@ -354,8 +375,17 @@ export function BookingForm({
                   value={driver}
                   onChange={(e) => setDriver(e.target.value)}
                   aria-invalid={showMissing('driver') || undefined}
+                  list="driver-staff"
+                  autoComplete="off"
                 />
-                <FieldDescription>ຜູ້ຂັບຕ້ອງມີໃບຂັບຂີ່ທີ່ຖືກຕ້ອງສຳລັບປະເພດລົດທີ່ເລືອກ.</FieldDescription>
+                <datalist id="driver-staff">
+                  {[user, ...deptStaff].map((s) => (
+                    <option key={s.id} value={s.name} />
+                  ))}
+                </datalist>
+                <FieldDescription>
+                  ຜູ້ຂັບຕ້ອງມີໃບຂັບຂີ່ທີ່ຖືກຕ້ອງສຳລັບປະເພດລົດທີ່ເລືອກ. ພິມຊື່ ຫຼື ເລືອກຈາກລາຍຊື່ພະນັກງານຂອງພະແນກ.
+                </FieldDescription>
                 {showMissing('driver') && <FieldError>ກະລຸນາໃສ່ຊື່ຜູ້ຂັບ.</FieldError>}
               </Field>
 
@@ -369,6 +399,41 @@ export function BookingForm({
                   onChange={(e) => setCompanions(e.target.value)}
                 />
                 <FieldDescription>ໃສ່ຊື່ພະນັກງານທີ່ຮ່ວມເດີນທາງ, ແຍກດ້ວຍເຄື່ອງໝາຍຈຸດ (,). ປ່ອຍຫວ່າງໄດ້ຖ້າໄປຄົນດຽວ.</FieldDescription>
+                <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Users className="size-3.5" aria-hidden="true" />
+                    {department ? `ພະນັກງານໃນ${department} · ແຂວງ${staffBranch}` : 'ພະນັກງານໃນພະແນກ'}
+                  </span>
+                  {!department ? (
+                    <p className="text-xs text-muted-foreground">ເລືອກພະແນກການກ່ອນ ເພື່ອສະແດງລາຍຊື່ພະນັກງານ.</p>
+                  ) : staff === null ? (
+                    <p className="text-xs text-muted-foreground">ກຳລັງໂຫຼດລາຍຊື່…</p>
+                  ) : deptStaff.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">ບໍ່ພົບພະນັກງານຄົນອື່ນໃນພະແນກນີ້.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="ເລືອກພະນັກງານທີ່ໄປນຳ">
+                      {deptStaff.map((s) => {
+                        const on = companionNames.includes(s.name)
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => toggleCompanion(s.name)}
+                            className={cn(
+                              'rounded-full border px-3 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                              on
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'bg-background hover:bg-muted',
+                            )}
+                          >
+                            {s.name}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </Field>
 
               <Field data-invalid={!!fileError || undefined}>

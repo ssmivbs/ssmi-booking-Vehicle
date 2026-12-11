@@ -5,6 +5,7 @@ import { BarChart3, CarFront, CheckCircle2, Clock, Route } from 'lucide-react'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBookingStore } from '@/components/booking-store'
+import { DeptStaffFilter, departmentItemsOf, staffItemsOf } from '@/components/dept-staff-filter'
 import { cn } from '@/lib/utils'
 import { type Booking, type BookingStatus, STATUS_LABELS } from '@/lib/booking-data'
 
@@ -52,8 +53,20 @@ function workingHours(b: Booking, from: Date, to: Date) {
 }
 
 export function UsageStats() {
-  const { vehicles, bookings, now } = useBookingStore()
+  const { vehicles, bookings: allBookings, now } = useBookingStore()
   const [period, setPeriod] = useState<string>('90')
+  const [dept, setDept] = useState('all')
+  const [person, setPerson] = useState('all')
+
+  const deptItems = useMemo(() => departmentItemsOf(allBookings), [allBookings])
+  const staffItems = useMemo(() => staffItemsOf(allBookings, dept), [allBookings, dept])
+  const bookings = useMemo(
+    () =>
+      allBookings.filter(
+        (b) => (dept === 'all' || b.department === dept) && (person === 'all' || b.requesterId === person),
+      ),
+    [allBookings, dept, person],
+  )
 
   const data = useMemo(() => {
     const days = PERIODS.find((p) => p.value === period)?.days ?? 90
@@ -84,12 +97,16 @@ export function UsageStats() {
       })
       .sort((a, b) => b.hours - a.hours)
 
-    const deptMap = new Map<string, number>()
-    for (const b of approved) deptMap.set(b.department, (deptMap.get(b.department) ?? 0) + 1)
-    const byDept = [...deptMap.entries()]
+    // With a department chosen, rank its staff instead of the departments.
+    const groupMap = new Map<string, number>()
+    for (const b of approved) {
+      const key = dept === 'all' ? b.department : b.requester
+      groupMap.set(key, (groupMap.get(key) ?? 0) + 1)
+    }
+    const byDept = [...groupMap.entries()]
       .map(([label, trips]) => ({ label, trips }))
       .sort((a, b) => b.trips - a.trips)
-      .slice(0, 6)
+      .slice(0, dept === 'all' ? 6 : 10)
 
     const byStatus = STATUS_ORDER.map((s) => ({
       ...s,
@@ -113,7 +130,7 @@ export function UsageStats() {
     })
 
     return { inPeriod, approved, totalHours, utilization, approvalRate, byVehicle, byDept, byStatus, months }
-  }, [bookings, vehicles, now, period])
+  }, [bookings, vehicles, now, period, dept])
 
   const tiles = [
     { label: 'ການເດີນທາງ', value: fmt(data.approved.length), hint: 'ຄັ້ງ (ອະນຸມັດແລ້ວ)', icon: Route },
@@ -151,7 +168,21 @@ export function UsageStats() {
             </div>
           </CardAction>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 sm:grid-cols-2">
+            <DeptStaffFilter
+              idPrefix="s"
+              deptItems={deptItems}
+              staffItems={staffItems}
+              dept={dept}
+              person={person}
+              onDeptChange={(d) => {
+                setDept(d)
+                setPerson('all')
+              }}
+              onPersonChange={setPerson}
+            />
+          </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {tiles.map((t) => (
               <div key={t.label} className="flex flex-col gap-1 rounded-xl border bg-muted/30 p-4">
@@ -189,7 +220,10 @@ export function UsageStats() {
           />
         </ChartCard>
 
-        <ChartCard title="ພະແນກທີ່ໃຊ້ລົດຫຼາຍສຸດ" description="ຈຳນວນການເດີນທາງທີ່ອະນຸມັດ">
+        <ChartCard
+          title={dept === 'all' ? 'ພະແນກທີ່ໃຊ້ລົດຫຼາຍສຸດ' : `ພະນັກງານທີ່ໃຊ້ລົດຫຼາຍສຸດ · ${dept}`}
+          description="ຈຳນວນການເດີນທາງທີ່ອະນຸມັດ"
+        >
           <HBars
             rows={data.byDept.map((d) => ({
               key: d.label,

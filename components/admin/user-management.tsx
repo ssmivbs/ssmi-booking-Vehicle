@@ -29,6 +29,7 @@ import { useBookingStore } from '@/components/booking-store'
 import {
   ALL_BRANCHES,
   BRANCHES,
+  DEPARTMENTS,
   ROLE_LABELS,
   branchOf,
   initialsOf,
@@ -42,6 +43,8 @@ import {
 
 const roleLabel = (r: Role) => ROLE_LABELS[r] ?? r
 const BRANCH_ITEMS = BRANCHES.map((b) => ({ value: b as string, label: b as string }))
+/** Department filter value for accounts with no department. */
+const NO_DEPT = '__none__'
 
 export function UserManagement() {
   const { profile: me } = useAuth()
@@ -58,6 +61,7 @@ export function UserManagement() {
   const [branchSaving, setBranchSaving] = useState<string | null>(null)
   const [users, setUsers] = useState<UserProfile[] | null>(null)
   const [search, setSearch] = useState('')
+  const [dept, setDept] = useState('all')
   const [pending, setPending] = useState<{ user: UserProfile; role: Role } | null>(null)
   const [saving, setSaving] = useState(false)
   const [statusSaving, setStatusSaving] = useState<string | null>(null)
@@ -102,16 +106,31 @@ export function UserManagement() {
     [users, view, superadmin],
   )
 
+  const deptItems = useMemo(() => {
+    const extra = [...new Set(scoped.map((u) => u.department).filter((d) => d && !(DEPARTMENTS as readonly string[]).includes(d)))]
+    return [
+      { value: 'all', label: 'ທຸກພະແນກ' },
+      ...[...DEPARTMENTS, ...extra].map((d) => ({
+        value: d as string,
+        label: `${d} (${scoped.filter((u) => u.department === d).length})`,
+      })),
+      { value: NO_DEPT, label: `ບໍ່ລະບຸພະແນກ (${scoped.filter((u) => !u.department).length})` },
+    ]
+  }, [scoped])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
+    const inDept = scoped.filter((u) =>
+      dept === 'all' ? true : dept === NO_DEPT ? !u.department : u.department === dept,
+    )
     const list = !q
-      ? scoped
-      : scoped.filter((u) =>
+      ? inDept
+      : inDept.filter((u) =>
           [u.name, u.email, u.department, branchOf(u)].some((f) => f.toLowerCase().includes(q)),
         )
     // Accounts waiting for approval go to the top so they are not missed.
     return [...list].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'))
-  }, [scoped, search])
+  }, [scoped, search, dept])
 
   const adminCount = scoped.filter((u) => isAdminRole(u.role)).length
   const pendingCount = scoped.filter((u) => u.status === 'pending').length
@@ -190,17 +209,38 @@ export function UserManagement() {
         )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <InputGroup className="sm:max-w-sm">
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
-            placeholder="ຄົ້ນຫາຊື່, ອີເມວ, ພະແນກ ຫຼື ແຂວງ"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="ຄົ້ນຫາຜູ້ໃຊ້"
-          />
-        </InputGroup>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Select items={deptItems} value={dept} onValueChange={(v) => setDept((v as string | null) ?? 'all')}>
+            <SelectTrigger className="w-full sm:w-64" aria-label="ກັ່ນຕອງຕາມພະແນກ">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {deptItems.map((d) => (
+                  <SelectItem key={d.value} value={d.value}>
+                    {d.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <InputGroup className="sm:max-w-sm">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
+              placeholder="ຄົ້ນຫາຊື່, ອີເມວ, ພະແນກ ຫຼື ແຂວງ"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="ຄົ້ນຫາຜູ້ໃຊ້"
+            />
+          </InputGroup>
+        </div>
+        {dept !== 'all' && (
+          <p className="-mt-1 text-sm text-muted-foreground">
+            {dept === NO_DEPT ? 'ບໍ່ລະບຸພະແນກ' : dept}: ພະນັກງານ {filtered.length} ຄົນ
+          </p>
+        )}
 
         <div className="overflow-x-auto rounded-lg border">
           <Table>
@@ -226,7 +266,7 @@ export function UserManagement() {
               {users !== null && filtered.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                    {search ? 'ບໍ່ພົບຜູ້ໃຊ້ທີ່ກົງກັບການຄົ້ນຫາ.' : 'ຍັງບໍ່ມີຜູ້ໃຊ້ໃນລະບົບ.'}
+                    {search ? 'ບໍ່ພົບຜູ້ໃຊ້ທີ່ກົງກັບການຄົ້ນຫາ.' : dept !== 'all' ? 'ບໍ່ມີພະນັກງານໃນພະແນກນີ້.' : 'ຍັງບໍ່ມີຜູ້ໃຊ້ໃນລະບົບ.'}
                   </TableCell>
                 </TableRow>
               )}
